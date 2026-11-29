@@ -1,7 +1,5 @@
 import type { ModulePages } from "../types";
-import { SupplyAvailabilityOverview } from "./SupplyAvailabilityOverview";
-import { SupplyAvailabilityRealTimeModule } from "./SupplyAvailabilityRealTime";
-import { SupplyAvailabilityIntraDayModule } from "./SupplyAvailabilityIntraDay";
+import { makeHorizonPage, makeOverviewPage } from "../shared/pageFactories";
 import { SupplyAvailabilityDayAhead, SupplyAvailabilityDayAheadModule, SupplyAvailabilityIntraDayPlan, SupplyAvailabilityRealTimePlan } from "./SupplyAvailabilityDayAhead";
 import { SupplyAvailabilityWeekAhead, SupplyAvailabilityWeekAheadModule } from "./SupplyAvailabilityWeekAhead";
 import { SupplyAvailabilityMonthAhead, SupplyAvailabilityMonthAheadModule } from "./SupplyAvailabilityMonthAhead";
@@ -10,12 +8,12 @@ import { SupplyAvailabilityLongTerm, SupplyAvailabilityLongTermModule } from "./
 
 /** Every Supply Availability page: Overview plus one per horizon (Plan = Planning horizon, Module = All modules). */
 export const SUPPLY_AVAILABILITY_PAGES: ModulePages = {
-  Overview: SupplyAvailabilityOverview,
+  Overview: makeOverviewPage("supply"),
   horizons: {
     // Planning horizon Real-time / Intra-day: the Day-ahead page (today up to the current block /
-    // yesterday–tomorrow). All modules keeps its own pages.
-    dr: { Plan: SupplyAvailabilityRealTimePlan, Module: SupplyAvailabilityRealTimeModule },
-    id: { Plan: SupplyAvailabilityIntraDayPlan, Module: SupplyAvailabilityIntraDayModule },
+    // yesterday–tomorrow). All modules keeps the generic chart page.
+    dr: { Plan: SupplyAvailabilityRealTimePlan, Module: makeHorizonPage("supply", "dr") },
+    id: { Plan: SupplyAvailabilityIntraDayPlan, Module: makeHorizonPage("supply", "id") },
     da: { Plan: SupplyAvailabilityDayAhead, Module: SupplyAvailabilityDayAheadModule },
     wk: { Plan: SupplyAvailabilityWeekAhead, Module: SupplyAvailabilityWeekAheadModule },
     mo: { Plan: SupplyAvailabilityMonthAhead, Module: SupplyAvailabilityMonthAheadModule },

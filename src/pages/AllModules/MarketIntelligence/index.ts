@@ -1,20 +1,21 @@
 import type { ModulePages } from "../types";
-import { MarketIntelligenceOverview } from "./MarketIntelligenceOverview";
-import { MarketIntelligenceRealTime, MarketIntelligenceRealTimeModule } from "./MarketIntelligenceRealTime";
-import { MarketIntelligenceIntraDayModule } from "./MarketIntelligenceIntraDay";
+import { makeHorizonPage, makeOverviewPage } from "../shared/pageFactories";
 import { MarketIntelligenceDayAhead, MarketIntelligenceDayAheadModule } from "./MarketIntelligenceDayAhead";
 import { MarketIntelligenceWeekAhead, MarketIntelligenceWeekAheadModule } from "./MarketIntelligenceWeekAhead";
 import { MarketIntelligenceMonthAhead, MarketIntelligenceMonthAheadModule } from "./MarketIntelligenceMonthAhead";
 import { MarketIntelligenceYearAhead, MarketIntelligenceYearAheadModule } from "./MarketIntelligenceYearAhead";
 import { MarketIntelligenceLongTerm, MarketIntelligenceLongTermModule } from "./MarketIntelligenceLongTerm";
 
+// Real-time: the generic chart page, same component for Planning horizon and All modules.
+const miRealTime = makeHorizonPage("mi", "dr");
+
 /** Every Market Intelligence page: Overview plus one per horizon (Plan = Planning horizon, Module = All modules). */
 export const MARKET_INTELLIGENCE_PAGES: ModulePages = {
-  Overview: MarketIntelligenceOverview,
+  Overview: makeOverviewPage("mi"),
   horizons: {
-    dr: { Plan: MarketIntelligenceRealTime, Module: MarketIntelligenceRealTimeModule },
-    // Intra-day (Planning horizon): the same Market Detail page as Day-ahead.
-    id: { Plan: MarketIntelligenceDayAhead, Module: MarketIntelligenceIntraDayModule },
+    dr: { Plan: miRealTime, Module: miRealTime },
+    // Intra-day (Planning horizon): the same Market Detail page as Day-ahead. All modules keeps the generic chart page.
+    id: { Plan: MarketIntelligenceDayAhead, Module: makeHorizonPage("mi", "id") },
     da: { Plan: MarketIntelligenceDayAhead, Module: MarketIntelligenceDayAheadModule },
     wk: { Plan: MarketIntelligenceWeekAhead, Module: MarketIntelligenceWeekAheadModule },
     mo: { Plan: MarketIntelligenceMonthAhead, Module: MarketIntelligenceMonthAheadModule },

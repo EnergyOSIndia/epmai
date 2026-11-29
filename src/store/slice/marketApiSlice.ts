@@ -11,6 +11,7 @@ import type {
 import BASE_URL from '../../../BASE_URL'
 import { authFetch } from "@/lib/auth";
 import { cachedJson } from "@/lib/idbCache";
+import { addRequestCases, type RequestSlot } from "@/store/requestCases";
 
 const initialState: MarketState = {
     day: null,
@@ -198,91 +199,45 @@ export const marketSlice = createSlice({
     initialState,
     reducers: {},
     extraReducers: (builder) => {
-        // Day Ahead Handlers (only the latest request may land — stepping quickly through dates)
-        builder
-            .addCase(fetchMarketDay.pending, (state, action) => {
-                state.dayRequestId = action.meta.requestId;
-                state.dayLoading = true;
-            })
-            .addCase(fetchMarketDay.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.dayRequestId) return;
-                state.dayLoading = false;
-                state.dayError = null;
-                state.day = action.payload;
-            })
-            .addCase(fetchMarketDay.rejected, (state, action) => {
-                if (action.meta.requestId !== state.dayRequestId) return;
-                state.dayLoading = false;
-                // API only: on failure every chart shows "No data available" under the error.
-                state.day = { date: action.meta.arg.date, detail: emptyMarketDetail() };
-                state.dayError = action.error.message || "Failed to load market data";
-            });
+        // Only the latest request may land — stepping quickly through dates.
+        addRequestCases(builder, fetchMarketDay, {
+            requestId: { get: (s) => s.dayRequestId, set: (s, id) => { s.dayRequestId = id; } },
+            loading: (s, v) => { s.dayLoading = v; },
+            error: (s, v) => { s.dayError = v; },
+            clearErrorOnPending: false,
+            fulfilled: (s, p) => { s.dayError = null; s.day = p; },
+            // API only: on failure every chart shows "No data available" under the error.
+            onReject: (s, a) => { s.day = { date: a.date, detail: emptyMarketDetail() }; },
+            fallback: "Failed to load market data",
+        });
 
-        // Planning horizon Week / Month / Year (average day) Handlers — Week / Month from
-        // market-graph/average, Year averaged here; both land in `period`.
-        for (const thunk of [fetchMarketAverage] as const) {
-            builder
-                .addCase(thunk.pending, (state, action) => {
-                    state.periodRequestId = action.meta.requestId;
-                    if (!action.meta.arg.sync) state.periodLoading = true;
-                    state.periodError = null;
-                })
-                .addCase(thunk.fulfilled, (state, action) => {
-                    if (action.meta.requestId !== state.periodRequestId) return;
-                    state.periodLoading = false;
-                    const { from, to, days, detail } = action.payload;
-                    state.period = { from, to, days, detail };
-                })
-                .addCase(thunk.rejected, (state, action) => {
-                    if (action.meta.requestId !== state.periodRequestId) return;
-                    state.periodLoading = false;
-                    if (action.meta.arg.sync) return;
-                    state.period = { from: action.meta.arg.from_date, to: action.meta.arg.to_date, days: 0, detail: emptyMarketDetail() };
-                    state.periodError = action.error.message || "Failed to load market data";
-                });
-        }
-        builder
-            .addCase(fetchMarketPeriod.pending, (state, action) => {
-                state.periodRequestId = action.meta.requestId;
-                // A Sync keeps the current charts on screen while it checks the API.
-                if (!action.meta.arg.sync) state.periodLoading = true;
-                state.periodError = null;
-            })
-            .addCase(fetchMarketPeriod.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.periodRequestId) return;
-                state.periodLoading = false;
-                const { from, to, days, detail } = action.payload;
-                state.period = { from, to, days, detail };
-            })
-            .addCase(fetchMarketPeriod.rejected, (state, action) => {
-                if (action.meta.requestId !== state.periodRequestId) return;
-                state.periodLoading = false;
-                if (action.meta.arg.sync) return;
-                state.period = { from: action.meta.arg.from_date, to: action.meta.arg.to_date, days: 0, detail: emptyMarketDetail() };
-                state.periodError = action.error.message || "Failed to load market data";
-            });
+        // Planning horizon Week / Month / Year (average day): Week / Month from
+        // market-graph/average, Year averaged here; both land in `period`. A failed
+        // Sync keeps the current charts on screen (data left as-is).
+        const periodSlot: RequestSlot<MarketState, { from: string; to: string; days: number; detail: MarketDetailData; changed: boolean }, MarketQueryParams> = {
+            requestId: { get: (s) => s.periodRequestId, set: (s, id) => { s.periodRequestId = id; } },
+            loading: (s, v) => { s.periodLoading = v; },
+            error: (s, v) => { s.periodError = v; },
+            fulfilled: (s, p) => { s.period = { from: p.from, to: p.to, days: p.days, detail: p.detail }; },
+            skipLoading: (a) => !!a.sync,
+            reportReject: (a) => !a.sync,
+            onReject: (s, a) => { s.period = { from: a.from_date, to: a.to_date, days: 0, detail: emptyMarketDetail() }; },
+            fallback: "Failed to load market data",
+        };
+        addRequestCases(builder, fetchMarketAverage, periodSlot);
+        addRequestCases(builder, fetchMarketPeriod, periodSlot);
 
-        // Week / Month Ahead Handlers
-        builder
-            .addCase(fetchMarketRange.pending, (state, action) => {
-                state.rangeRequestId = action.meta.requestId;
-                // A Sync keeps the current cards on screen while it checks the API.
-                if (!action.meta.arg.sync) state.rangeLoading = true;
-                state.rangeError = null;
-            })
-            .addCase(fetchMarketRange.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.rangeRequestId) return;
-                state.rangeLoading = false;
-                state.range = { from: action.payload.from, to: action.payload.to, days: action.payload.days };
-            })
-            .addCase(fetchMarketRange.rejected, (state, action) => {
-                if (action.meta.requestId !== state.rangeRequestId) return;
-                state.rangeLoading = false;
-                // A failed Sync leaves the shown data as it was (the Sync button reports the error).
-                if (action.meta.arg.sync) return;
-                state.range = { from: action.meta.arg.from_date, to: action.meta.arg.to_date, days: {} };
-                state.rangeError = action.error.message || "Failed to load market data";
-            });
+        // Week / Month Ahead. A failed Sync leaves the shown cards as they were.
+        addRequestCases(builder, fetchMarketRange, {
+            requestId: { get: (s) => s.rangeRequestId, set: (s, id) => { s.rangeRequestId = id; } },
+            loading: (s, v) => { s.rangeLoading = v; },
+            error: (s, v) => { s.rangeError = v; },
+            fulfilled: (s, p) => { s.range = { from: p.from, to: p.to, days: p.days }; },
+            skipLoading: (a) => !!a.sync,
+            reportReject: (a) => !a.sync,
+            onReject: (s, a) => { s.range = { from: a.from_date, to: a.to_date, days: {} }; },
+            fallback: "Failed to load market data",
+        });
     },
 });
 

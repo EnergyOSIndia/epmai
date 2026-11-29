@@ -18,7 +18,9 @@ import type {
 } from "../features/demandTypes";
 import BASE_URL from '../../../BASE_URL'
 import { authFetch } from "@/lib/auth";
+import { fetchJson } from "@/lib/apiClient";
 import { cachedJson } from "@/lib/idbCache";
+import { addRequestCases } from "@/store/requestCases";
 
 const initialState: DemandState = {
     data: null,
@@ -110,12 +112,7 @@ export const fetchDemandForecast = createAsyncThunk<
         table: params?.table ?? "daily",
     });
 
-    const res = await authFetch(`${BASE_URL}demand-forcast/?${query.toString()}`, {
-        headers: { accept: "*/*" },
-    });
-
-    if (!res.ok) throw new Error(`Failed to fetch forecast: ${res.statusText}`);
-    const json: DemandApiResponse = await res.json();
+    const json = await fetchJson<DemandApiResponse>(`${BASE_URL}demand-forcast/?${query.toString()}`, "Failed to fetch forecast");
     return transformDemandRows(json.rows);
 });
 
@@ -133,12 +130,7 @@ export const fetchWeekDemandForecast = createAsyncThunk<
         table: params?.table ?? "daily",
     });
 
-    const res = await authFetch(`${BASE_URL}demand-forcast/?${query.toString()}`, {
-        headers: { accept: "*/*" },
-    });
-
-    if (!res.ok) throw new Error(`Failed to fetch week forecast: ${res.statusText}`);
-    const json: DemandApiResponse = await res.json();
+    const json = await fetchJson<DemandApiResponse>(`${BASE_URL}demand-forcast/?${query.toString()}`, "Failed to fetch week forecast");
     return transformDemandRows(json.rows);
 });
 
@@ -372,11 +364,7 @@ export const fetchYearDemandForecast = createAsyncThunk<
     });
 
     const { value: rows, changed } = await cachedJson(`year:${query.toString()}`, async () => {
-        const res = await authFetch(`${BASE_URL}demand-forcast/?${query.toString()}`, {
-            headers: { accept: "*/*" },
-        });
-        if (!res.ok) throw new Error(`Failed to fetch year forecast: ${res.statusText}`);
-        const json: DemandApiResponse = await res.json();
+        const json = await fetchJson<DemandApiResponse>(`${BASE_URL}demand-forcast/?${query.toString()}`, "Failed to fetch year forecast");
         return json.rows;
     }, params?.sync);
     return { data: transformDemandRows(rows), changed };
@@ -398,11 +386,7 @@ export const fetchYearDayDemand = createAsyncThunk<
     });
 
     const { value: rows } = await cachedJson(`year-day:${query.toString()}`, async () => {
-        const res = await authFetch(`${BASE_URL}demand-forcast/?${query.toString()}`, {
-            headers: { accept: "*/*" },
-        });
-        if (!res.ok) throw new Error(`Failed to fetch day forecast: ${res.statusText}`);
-        const json: DemandApiResponse = await res.json();
+        const json = await fetchJson<DemandApiResponse>(`${BASE_URL}demand-forcast/?${query.toString()}`, "Failed to fetch day forecast");
         return json.rows;
     });
     const data = transformDemandRows(rows);
@@ -416,11 +400,7 @@ export const fetchSeasons = createAsyncThunk<
 >("demand/fetchSeasons", async ({ start_date, end_date, sync }) => {
     const query = new URLSearchParams({ start_date, end_date });
     const { value: seasons, changed } = await cachedJson(`season-by-date:${query.toString()}`, async () => {
-        const res = await authFetch(`${BASE_URL}period/season-by-date?${query.toString()}`, {
-            headers: { accept: "*/*" },
-        });
-        if (!res.ok) throw new Error(`Failed to fetch seasons: ${res.statusText}`);
-        const json: SeasonApiResponse = await res.json();
+        const json = await fetchJson<SeasonApiResponse>(`${BASE_URL}period/season-by-date?${query.toString()}`, "Failed to fetch seasons");
         return json.seasons;
     }, sync);
     return { seasons, changed };
@@ -433,12 +413,7 @@ export const fetchWeather = createAsyncThunk<
 >("demand/fetchWeather", async ({ date, client_id, location_id }) => {
     const query = new URLSearchParams({ date, client_id });
     if (location_id) query.set("location_id", location_id);
-    const res = await authFetch(`${BASE_URL}weather/multi?${query.toString()}`, {
-        headers: { accept: "*/*" },
-    });
-
-    if (!res.ok) throw new Error(`Failed to fetch weather: ${res.statusText}`);
-    const json: WeatherApiResponse = await res.json();
+    const json = await fetchJson<WeatherApiResponse>(`${BASE_URL}weather/multi?${query.toString()}`, "Failed to fetch weather");
     const locations: Record<string, WeatherBlocks> = {};
     Object.entries(json.locations ?? {}).forEach(([id, l]) => { if (l?.current) locations[id] = l.current; });
     return { date, locations };
@@ -452,9 +427,7 @@ export const fetchWeatherAverage = createAsyncThunk<
     { from_date: string; to_date: string; client_id: string }
 >("demand/fetchWeatherAverage", async ({ from_date, to_date, client_id }) => {
     const query = new URLSearchParams({ from_date, to_date, client_id });
-    const res = await authFetch(`${BASE_URL}weather/multi/average?${query.toString()}`, { headers: { accept: "*/*" } });
-    if (!res.ok) throw new Error(`Failed to fetch average weather: ${res.statusText}`);
-    const json = (await res.json()) as { locations?: Record<string, Record<string, Record<string, number | null>>> };
+    const json = await fetchJson<{ locations?: Record<string, Record<string, Record<string, number | null>>> }>(`${BASE_URL}weather/multi/average?${query.toString()}`, "Failed to fetch average weather");
     const locations: Record<string, WeatherBlocks> = {};
     Object.entries(json.locations ?? {}).forEach(([id, byBlock]) => {
         const w: Record<string, Record<string, number>> = {};
@@ -492,11 +465,7 @@ export const fetchLongTermDemandForecast = createAsyncThunk<
     const { value: rows, changed } = await cachedJson(key, async () => {
         const parts = await Promise.all(chunks.map(async ({ from_date, to_date }) => {
             const query = new URLSearchParams({ ...base, from_date, to_date });
-            const res = await authFetch(`${BASE_URL}demand-forcast/?${query.toString()}`, {
-                headers: { accept: "*/*" },
-            });
-            if (!res.ok) throw new Error(`Failed to fetch long-term forecast: ${res.statusText}`);
-            const json: DemandApiResponse = await res.json();
+            const json = await fetchJson<DemandApiResponse>(`${BASE_URL}demand-forcast/?${query.toString()}`, "Failed to fetch long-term forecast");
             return json.rows ?? [];
         }));
         return parts.flat().sort((a, b) => a.ts_date.localeCompare(b.ts_date));
@@ -513,11 +482,7 @@ export const fetchLongTermSeasons = createAsyncThunk<
     async ({ years, sync }) => {
         const { value: seasons, changed } = await cachedJson(`longterm-seasons:${years.join(",")}`, async () => {
             const all = await Promise.all(years.map(async (year) => {
-                const res = await authFetch(`${BASE_URL}period/seasons?${new URLSearchParams({ year: String(year) }).toString()}`, {
-                    headers: { accept: "*/*" },
-                });
-                if (!res.ok) throw new Error(`Failed to fetch seasons for ${year}: ${res.statusText}`);
-                const json: LongTermSeasonApiResponse = await res.json();
+                const json = await fetchJson<LongTermSeasonApiResponse>(`${BASE_URL}period/seasons?${new URLSearchParams({ year: String(year) }).toString()}`, `Failed to fetch seasons for ${year}`);
                 return json.seasons ?? [];
             }));
             return all.flat();
@@ -548,131 +513,68 @@ export const demandSlice = createSlice({
         },
     },
     extraReducers: (builder) => {
-        // Month Ahead Handlers
-        builder
-            .addCase(fetchDemandForecast.pending, (state) => {
-                state.loading = true;
-                state.error = null;
-            })
-            .addCase(fetchDemandForecast.fulfilled, (state, action) => {
-                state.loading = false;
-                state.data = action.payload;
-            })
-            .addCase(fetchDemandForecast.rejected, (state, action) => {
-                state.loading = false;
-                state.error = action.error.message || "Failed to load month forecast";
-            });
+        addRequestCases(builder, fetchDemandForecast, {
+            loading: (s, v) => { s.loading = v; },
+            error: (s, v) => { s.error = v; },
+            fulfilled: (s, p) => { s.data = p; },
+            fallback: "Failed to load month forecast",
+        });
 
-        // Week Ahead Handlers
-        builder
-            .addCase(fetchWeekDemandForecast.pending, (state) => {
-                state.weekLoading = true;
-                state.weekError = null;
-            })
-            .addCase(fetchWeekDemandForecast.fulfilled, (state, action) => {
-                state.weekLoading = false;
-                state.weekData = action.payload;
-            })
-            .addCase(fetchWeekDemandForecast.rejected, (state, action) => {
-                state.weekLoading = false;
-                state.weekError = action.error.message || "Failed to load week forecast";
-            });
+        addRequestCases(builder, fetchWeekDemandForecast, {
+            loading: (s, v) => { s.weekLoading = v; },
+            error: (s, v) => { s.weekError = v; },
+            fulfilled: (s, p) => { s.weekData = p; },
+            fallback: "Failed to load week forecast",
+        });
 
-        // Day Ahead Handlers
-        builder
-            // Only the latest request may land — paging quickly fires several.
-            .addCase(fetchDayAhead.pending, (state, action) => {
-                state.dayRequestId = action.meta.requestId;
-                state.dayLoading = true;
-                state.dayError = null;
-            })
-            .addCase(fetchDayAhead.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.dayRequestId) return;
-                state.dayLoading = false;
-                state.dayData = action.payload;
-                state.dayDataId = action.meta.arg.data_id ?? 102110;
-            })
-            .addCase(fetchDayAhead.rejected, (state, action) => {
-                if (action.meta.requestId !== state.dayRequestId) return;
-                state.dayLoading = false;
-                state.dayData = null;
-                state.dayError = action.error.message || "Failed to load day forecast";
-            });
+        // Only the latest request may land — paging quickly fires several.
+        addRequestCases(builder, fetchDayAhead, {
+            requestId: { get: (s) => s.dayRequestId, set: (s, id) => { s.dayRequestId = id; } },
+            loading: (s, v) => { s.dayLoading = v; },
+            error: (s, v) => { s.dayError = v; },
+            fulfilled: (s, p, a) => { s.dayData = p; s.dayDataId = a.data_id ?? 102110; },
+            onReject: (s) => { s.dayData = null; },
+            fallback: "Failed to load day forecast",
+        });
 
-        // Week Ahead (day_ahead, 102120) Handlers
-        builder
-            .addCase(fetchWeekDayAhead.pending, (state, action) => {
-                state.weekAheadRequestId = action.meta.requestId;
-                // A Sync DB keeps the current cards on screen while it checks the API.
-                if (!action.meta.arg.sync) state.weekAheadLoading = true;
-                state.weekAheadError = null;
-            })
-            .addCase(fetchWeekDayAhead.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.weekAheadRequestId) return;
-                state.weekAheadLoading = false;
-                state.weekAhead = { from: action.payload.from, days: action.payload.days };
-            })
-            .addCase(fetchWeekDayAhead.rejected, (state, action) => {
-                if (action.meta.requestId !== state.weekAheadRequestId) return;
-                state.weekAheadLoading = false;
-                state.weekAheadError = action.error.message || "Failed to load week forecast";
-            });
+        // A Sync DB keeps the current cards on screen while it checks the API.
+        addRequestCases(builder, fetchWeekDayAhead, {
+            requestId: { get: (s) => s.weekAheadRequestId, set: (s, id) => { s.weekAheadRequestId = id; } },
+            loading: (s, v) => { s.weekAheadLoading = v; },
+            error: (s, v) => { s.weekAheadError = v; },
+            fulfilled: (s, p) => { s.weekAhead = { from: p.from, days: p.days }; },
+            skipLoading: (a) => !!a.sync,
+            fallback: "Failed to load week forecast",
+        });
 
-        // Month Ahead (day_ahead, 102130) Handlers
-        builder
-            .addCase(fetchMonthDayAhead.pending, (state, action) => {
-                state.monthAheadRequestId = action.meta.requestId;
-                if (!action.meta.arg.sync) state.monthAheadLoading = true;
-                state.monthAheadError = null;
-            })
-            .addCase(fetchMonthDayAhead.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.monthAheadRequestId) return;
-                state.monthAheadLoading = false;
-                state.monthAhead = { from: action.payload.from, days: action.payload.days };
-            })
-            .addCase(fetchMonthDayAhead.rejected, (state, action) => {
-                if (action.meta.requestId !== state.monthAheadRequestId) return;
-                state.monthAheadLoading = false;
-                state.monthAheadError = action.error.message || "Failed to load month forecast";
-            });
+        addRequestCases(builder, fetchMonthDayAhead, {
+            requestId: { get: (s) => s.monthAheadRequestId, set: (s, id) => { s.monthAheadRequestId = id; } },
+            loading: (s, v) => { s.monthAheadLoading = v; },
+            error: (s, v) => { s.monthAheadError = v; },
+            fulfilled: (s, p) => { s.monthAhead = { from: p.from, days: p.days }; },
+            skipLoading: (a) => !!a.sync,
+            fallback: "Failed to load month forecast",
+        });
 
-        // Planning horizon (mean-demand-forecast) Handlers — only the latest request may land.
-        builder
-            .addCase(fetchMeanDemandForecast.pending, (state, action) => {
-                state.meanRequestId = action.meta.requestId;
-                state.meanLoading = true;
-                state.meanError = null;
-            })
-            .addCase(fetchMeanDemandForecast.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.meanRequestId) return;
-                state.meanLoading = false;
-                state.mean = action.payload;
-            })
-            .addCase(fetchMeanDemandForecast.rejected, (state, action) => {
-                if (action.meta.requestId !== state.meanRequestId) return;
-                state.meanLoading = false;
-                state.mean = null;
-                state.meanError = action.error.message || "Failed to load forecast";
-            });
+        // Only the latest request may land.
+        addRequestCases(builder, fetchMeanDemandForecast, {
+            requestId: { get: (s) => s.meanRequestId, set: (s, id) => { s.meanRequestId = id; } },
+            loading: (s, v) => { s.meanLoading = v; },
+            error: (s, v) => { s.meanError = v; },
+            fulfilled: (s, p) => { s.mean = p; },
+            onReject: (s) => { s.mean = null; },
+            fallback: "Failed to load forecast",
+        });
 
-        // Year Ahead Handlers
-        builder
-            .addCase(fetchYearDemandForecast.pending, (state, action) => {
-                state.yearRequestId = action.meta.requestId;
-                // A Sync DB keeps the current calendar on screen while it checks the API.
-                if (!action.meta.arg?.sync) state.yearLoading = true;
-                state.yearError = null;
-            })
-            .addCase(fetchYearDemandForecast.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.yearRequestId) return;
-                state.yearLoading = false;
-                state.yearData = action.payload.data;
-            })
-            .addCase(fetchYearDemandForecast.rejected, (state, action) => {
-                if (action.meta.requestId !== state.yearRequestId) return;
-                state.yearLoading = false;
-                state.yearError = action.error.message || "Failed to load year forecast";
-            });
+        // A Sync DB keeps the current calendar on screen while it checks the API.
+        addRequestCases(builder, fetchYearDemandForecast, {
+            requestId: { get: (s) => s.yearRequestId, set: (s, id) => { s.yearRequestId = id; } },
+            loading: (s, v) => { s.yearLoading = v; },
+            error: (s, v) => { s.yearError = v; },
+            fulfilled: (s, p) => { s.yearData = p.data; },
+            skipLoading: (a) => !!a?.sync,
+            fallback: "Failed to load year forecast",
+        });
 
         // Year Ahead single-day Handlers (only the latest request may land)
         builder
@@ -684,45 +586,27 @@ export const demandSlice = createSlice({
                 state.yearDay = action.payload;
             });
 
-        // Weather Handlers (only the latest request may land)
-        builder
-            .addCase(fetchWeather.pending, (state, action) => {
-                state.weatherRequestId = action.meta.requestId;
-                state.weatherLoading = true;
-                state.weatherError = null;
-            })
-            .addCase(fetchWeather.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.weatherRequestId) return;
-                state.weatherLoading = false;
-                state.weather = action.payload;
-            })
-            .addCase(fetchWeather.rejected, (state, action) => {
-                if (action.meta.requestId !== state.weatherRequestId) return;
-                state.weatherLoading = false;
-                state.weather = null;
-                state.weatherError = action.error.message || "Failed to load weather";
-            });
+        // Only the latest request may land.
+        addRequestCases(builder, fetchWeather, {
+            requestId: { get: (s) => s.weatherRequestId, set: (s, id) => { s.weatherRequestId = id; } },
+            loading: (s, v) => { s.weatherLoading = v; },
+            error: (s, v) => { s.weatherError = v; },
+            fulfilled: (s, p) => { s.weather = p; },
+            onReject: (s) => { s.weather = null; },
+            fallback: "Failed to load weather",
+        });
 
-        // Long-term Handlers
-        builder
-            .addCase(fetchLongTermDemandForecast.pending, (state, action) => {
-                state.longTermRequestId = action.meta.requestId;
-                if (!action.meta.arg?.sync) state.longTermLoading = true;
-                state.longTermError = null;
-            })
-            .addCase(fetchLongTermDemandForecast.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.longTermRequestId) return;
-                state.longTermLoading = false;
-                state.longTermData = action.payload.data;
-            })
-            .addCase(fetchLongTermDemandForecast.rejected, (state, action) => {
-                if (action.meta.requestId !== state.longTermRequestId) return;
-                state.longTermLoading = false;
-                state.longTermError = action.error.message || "Failed to load long-term forecast";
-            })
-            .addCase(fetchLongTermSeasons.fulfilled, (state, action) => {
-                state.longTermSeasons = action.payload.seasons;
-            });
+        addRequestCases(builder, fetchLongTermDemandForecast, {
+            requestId: { get: (s) => s.longTermRequestId, set: (s, id) => { s.longTermRequestId = id; } },
+            loading: (s, v) => { s.longTermLoading = v; },
+            error: (s, v) => { s.longTermError = v; },
+            fulfilled: (s, p) => { s.longTermData = p.data; },
+            skipLoading: (a) => !!a?.sync,
+            fallback: "Failed to load long-term forecast",
+        });
+        builder.addCase(fetchLongTermSeasons.fulfilled, (state, action) => {
+            state.longTermSeasons = action.payload.seasons;
+        });
 
         // Season Handlers
         builder

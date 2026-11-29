@@ -14,6 +14,10 @@ import { createPortal } from "react-dom";
 import { groupsFor, splitByGroup, type Group, type GroupBy } from "@/features/loadgrid/breakdown";
 import { GraphTypeSelect } from "@/features/loadgrid/GraphTypeSelect";
 import type { Season } from "@/store/features/demandTypes";
+import { niceStep, linePath, areaPath, singleStats as sStats, type Geom } from "@/lib/chartMath";
+import { blockTime as bt } from "@/lib/blocks";
+import { KpiStrip } from "@/components/KpiStrip";
+import { cssv, fmt, kf, stacks, fillToZero, tail, calcBoxStats, type SeasonDef, seasonMonths, seasonOf, SEASONS_DEF, hx, cvFallback } from "./demandCalendar/helpers";
 import "./DemandCalendar.css";
 
 /** Year view fed by the demand API: seasons from `period/season-by-date`, and the opened
@@ -53,10 +57,6 @@ const MON = ["January", "February", "March", "April", "May", "June", "July", "Au
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const T2C: Record<string, number> = { ISGS: 0, UPRVUNL: 1, "STATE IPP": 2, LTOA: 3, UPJVNL: 4, CPP: 5, MTOA: 6, STOA: 6, "RE/URS/Exchange": 7 };
 
-const cssv = (n: string) => `var(${n})`;
-const fmt = (n: number) => Math.round(n).toLocaleString("en-IN");
-const kf = (v: number) => (Math.abs(v) >= 1000 ? (v / 1000).toLocaleString("en-IN", { maximumFractionDigits: 1 }) + "k" : fmt(v));
-const bt = (b: number) => { const m = b * 15; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
 const base = import.meta.env.BASE_URL || "/";
 
 // Set by the Year grid when a month name is clicked; read once by the Month view on mount so the
@@ -80,11 +80,6 @@ export const CAL_SETS: Record<string, { modes: Mode[]; def: Mode; label: string 
   mi: { modes: ["src"], def: "src", label: "Market calendar" },
 };
 
-function niceStep(r: number, n: number) {
-  const s = r / n, p = Math.pow(10, Math.floor(Math.log10(s || 1))), f = s / p;
-  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
-}
-
 /* ---------- derived series helpers (pure) ---------- */
 const sur = (D: Data, i: number) => D.av[i].map((v, b) => v - D.dem[i][b]);
 
@@ -94,37 +89,6 @@ function dayStats(D: Data, i: number) {
   dem.forEach((v, b) => { if (v > dem[pk]) pk = b; const s = av[b] - v; if (s < sm) { sm = s; sb = b; } });
   return { pk, sb, sm };
 }
-function sStats(a: number[]) {
-  let pk = 0, mn = 0, sum = 0;
-  a.forEach((v, b) => { if (v > a[pk]) pk = b; if (v < a[mn]) mn = b; sum += v; });
-  return { pk, mn, avg: sum / 96, mu: sum * 0.00025 };
-}
-function stacks(S: number[][], off: Set<number>) {
-  const pT = new Array(96).fill(0), nT = new Array(96).fill(0);
-  const L: { k: number; p: [number[], number[]]; n: [number[], number[]] }[] = [];
-  S.forEach((a, k) => {
-    if (off.has(k)) return;
-    const p0 = pT.slice(), n0 = nT.slice();
-    a.forEach((v, b) => { if (v > 0) pT[b] += v; else nT[b] += v; });
-    L.push({ k, p: [p0, pT.slice()], n: [n0, nT.slice()] });
-  });
-  return { L, pT, nT };
-}
-
-/* ---------- SVG path builders ---------- */
-type Geom = { x: (b: number) => number; y: (v: number) => number };
-const areaPath = (lo: number[], hi: number[], g: Geom) => {
-  let d = "M" + g.x(0) + "," + g.y(hi[0]);
-  for (let b = 1; b < 96; b++) d += "L" + g.x(b) + "," + g.y(hi[b]);
-  for (let b = 95; b >= 0; b--) d += "L" + g.x(b) + "," + g.y(lo[b]);
-  return d + "Z";
-};
-const linePath = (a: number[], g: Geom) => a.map((v, b) => (b ? "L" : "M") + g.x(b) + "," + g.y(v)).join("");
-const fillToZero = (a: number[], g: Geom) => {
-  let d = "M" + g.x(0) + "," + g.y(0);
-  a.forEach((v, b) => (d += "L" + g.x(b) + "," + g.y(v)));
-  return d + "L" + g.x(95) + "," + g.y(0) + "Z";
-};
 
 /* ---------- the big component ---------- */
 // export function DemandCalendar({ section = "month", modes = ALL_MODES, defaultMode = "stack", monthBarPortalRef, supplyFocus = false, hideKpis = false, hideSrcSelect = false, extraControls }: { section?: "month" | "year"; modes?: Mode[]; defaultMode?: Mode; monthBarPortalRef?: RefObject<HTMLElement | null>; supplyFocus?: boolean; hideKpis?: boolean; hideSrcSelect?: boolean; extraControls?: ReactNode }) {
@@ -561,9 +525,8 @@ function Kpis({ D, idx, mode, isSingle, srcSer, series, off }: {
   D: Data; idx: number[]; mode: Mode; isSingle: boolean;
   srcSer: (i: number) => number[] | null; series: (i: number) => number[][]; off: Set<number>;
 }) {
-  const dl = (i: number) => { const d = D.dates[i]; return +d.slice(8) + " " + MON[+d.slice(5, 7) - 1].slice(0, 3); };
-
-  const items: [string, string, string, string][] = (() => {
+  const items = useMemo((): [string, string, string, string][] => {
+    const dl = (i: number) => { const d = D.dates[i]; return +d.slice(8) + " " + MON[+d.slice(5, 7) - 1].slice(0, 3); };
     if (isSingle) {
       let pk = { v: -1e9, i: 0, b: 0 }, mn = { v: 1e9, i: 0, b: 0 }, mu = 0;
       idx.forEach((i) => {
@@ -595,20 +558,12 @@ function Kpis({ D, idx, mode, isSingle, srcSer, series, off }: {
       ["Deficit blocks", def + " of " + idx.length * 96, (def * 0.25).toFixed(1) + " hours short", def ? "neg" : "pos"],
       ["Energy (demand / DC)", mu.toFixed(0) + " / " + muA.toFixed(0) + " MU", idx.length + " days", ""],
     ];
-  })();
+  }, [D, idx, mode, isSingle, srcSer]);
   // `series`/`off` are part of the stack signature but the stack KPIs read raw demand/av.
   void series; void off;
 
   return (
-    <section className="dc-kpis">
-      {items.map((k) => (
-        <div className="dc-kpi" key={k[0]}>
-          <div className="l">{k[0]}</div>
-          <div className={"v " + k[3]}>{k[1]}</div>
-          <div className="n">{k[2]}</div>
-        </div>
-      ))}
-    </section>
+    <KpiStrip items={items} />
   );
 }
 
@@ -756,13 +711,7 @@ function GraphDayModal({ D, i, groups, onClose, setDay, showTip, hideTip }: {
           <button onClick={onClose}>Close</button>
         </div>
 
-        <section className="dc-kpis">
-          {kpis.map((k) => (
-            <div className="dc-kpi" key={k[0]}>
-              <div className="l">{k[0]}</div><div className={"v " + k[3]}>{k[1]}</div><div className="n">{k[2]}</div>
-            </div>
-          ))}
-        </section>
+        <KpiStrip items={kpis} />
 
         <ul className="dc-legend">
           {groups.map((gr) => <li key={gr.name}><button aria-pressed="true" disabled><span className="dc-sw" style={{ background: gr.color }} />{gr.name}</button></li>)}
@@ -944,12 +893,6 @@ function DayCell({ D, i, d, wrapped, weekend, monIdx, mode, view, off, demOn, sr
 }
 
 /* ---------- tooltip html ---------- */
-const tail = (av: number, dem: number) => {
-  const s = av - dem;
-  return `<div class="r"><span>Total supply (DC)</span><b>${fmt(av)}</b></div>` +
-    `<div class="r"><span>Demand met</span><b>${fmt(dem)}</b></div>` +
-    `<div class="r"><span>${s < 0 ? "Deficit" : "Surplus"}</span><b class="${s < 0 ? "neg" : "pos"}">${s < 0 ? "" : "+"}${fmt(s)}</b></div>`;
-};
 function tipHtml(D: Data, i: number, b: number, o: {
   mode: Mode; view: View; off: Set<number>; series: (i: number) => number[][];
   names: string[]; srcSer: (i: number) => number[] | null; srcInfo: () => { name: string; fill: string };
@@ -1038,13 +981,7 @@ function DayModal({ D, i, mode, view, off, demOn, srcSer, srcInfo, series, names
           <button onClick={onClose}>Close</button>
         </div>
 
-        <section className="dc-kpis">
-          {kpis.map((k) => (
-            <div className="dc-kpi" key={k[0]}>
-              <div className="l">{k[0]}</div><div className={"v " + k[3]}>{k[1]}</div><div className="n">{k[2]}</div>
-            </div>
-          ))}
-        </section>
+        <KpiStrip items={kpis} />
 
         <div className="dc-note" style={{ margin: "2px 0 0" }}>{label}</div>
         {isSingle && !single ? (
@@ -1270,13 +1207,7 @@ function YearView({ D, PI, modes, defaultMode, supplyFocus = false, hideKpis = f
       {extraControls && <div className="dc-controls">{extraControls}</div>}
 
       {!hideKpis && (
-        <section className="dc-kpis">
-          {kpis.map((k) => (
-            <div className="dc-kpi" key={k[0]}>
-              <div className="l">{k[0]}</div><div className={"v " + k[3]}>{k[1]}</div><div className="n">{k[2]}</div>
-            </div>
-          ))}
-        </section>
+        <KpiStrip items={kpis} />
       )}
 
 
@@ -1359,29 +1290,6 @@ function YearView({ D, PI, modes, defaultMode, supplyFocus = false, hideKpis = f
 }
 
 /* ---------- Season configuration & Box-plot math ---------- */
-type BoxStats = { min: number; q1: number; med: number; q3: number; max: number };
-
-function calcBoxStats(arr: number[]): BoxStats {
-  const sorted = [...arr].sort((a, b) => a - b);
-  const n = sorted.length;
-  const quantile = (q: number) => {
-    const pos = (n - 1) * q;
-    const base = Math.floor(pos);
-    const rest = pos - base;
-    return sorted[base + 1] !== undefined ? sorted[base] + rest * (sorted[base + 1] - sorted[base]) : sorted[base];
-  };
-  return {
-    min: sorted[0],
-    q1: quantile(0.25),
-    med: quantile(0.5),
-    q3: quantile(0.75),
-    max: sorted[n - 1],
-  };
-}
-
-// `from`/`to` (YYYY-MM-DD) are set for seasons from the season API; the fixed list goes by month.
-type SeasonDef = { name: string; label: string; months: number[]; from?: string; to?: string };
-
 /** "Nov 26 – Oct 27" for a year window. */
 const rangeLabel = (r: { from: string; to: string }) =>
   MON[+r.from.slice(5, 7) - 1].slice(0, 3) + " " + r.from.slice(2, 4) + " – " + MON[+r.to.slice(5, 7) - 1].slice(0, 3) + " " + r.to.slice(2, 4);
@@ -1391,29 +1299,6 @@ function monthSpanLabel(from: string, to: string): string {
   const a = MON[+from.slice(5, 7) - 1].slice(0, 3), b = MON[+to.slice(5, 7) - 1].slice(0, 3);
   return a === b ? a : a + " – " + b;
 }
-/** Calendar months (1–12) a season's date range touches. */
-function seasonMonths(from: string, to: string): number[] {
-  const out: number[] = [];
-  let y = +from.slice(0, 4), m = +from.slice(5, 7);
-  const ey = +to.slice(0, 4), em = +to.slice(5, 7);
-  while (y < ey || (y === ey && m <= em)) { if (!out.includes(m)) out.push(m); m++; if (m > 12) { m = 1; y++; } }
-  return out;
-}
-const seasonOf = (defs: SeasonDef[], ds: string) =>
-  defs.find((s) => (s.from && s.to ? ds >= s.from && ds <= s.to : s.months.includes(+ds.slice(5, 7))));
-
-const SEASONS_DEF: SeasonDef[] = [
-  { name: "Winter", label: "Jan – Feb", months: [1, 2] },
-  { name: "Spring Onset", label: "Mar", months: [3] },
-  { name: "Summer Peak", label: "Apr – May", months: [4, 5] },
-  { name: "SW Monsoon Onset", label: "Jun", months: [6] },
-  { name: "SW Monsoon", label: "Jul – Aug", months: [7, 8] },
-  { name: "Monsoon Retreat", label: "Sep", months: [9] },
-  { name: "Post-Monsoon", label: "Oct", months: [10] },
-  { name: "NE Monsoon", label: "Nov", months: [11] },
-  { name: "Late Winter", label: "Dec", months: [12] },
-];
-
 function YearCharts({ D, months, onDay, showTip, hideTip, selectedSeason, onSelectSeason, supplyFocus = false, seasonDefs = SEASONS_DEF, demandMode = false }
   : {
     D: Data;
@@ -1939,11 +1824,6 @@ function YearGrid({
 }
 
 /* ---------- heatmap ---------- */
-function hx(c: string): [number, number, number] {
-  c = c.trim();
-  if (c[0] === "#" && c.length === 4) c = "#" + [...c.slice(1)].map((x) => x + x).join("");
-  return [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) as [number, number, number];
-}
 function Heatmap({ D, idx, mk, picked, setPicked, showTip, hideTip }: {
   D: Data; idx: number[]; mk: string; picked: number | null; setPicked: (i: number) => void;
   showTip: (e: { clientX: number; clientY: number }, html: string) => void; hideTip: () => void;
@@ -2060,11 +1940,6 @@ function Heatmap({ D, idx, mk, picked, setPicked, showTip, hideTip }: {
       {valuesOpen && <ValuesTable D={D} idx={idx} mk={mk} onClose={() => setValuesOpen(false)} />}
     </section>
   );
-}
-
-function cvFallback(n: string) {
-  // last-ditch defaults if a CSS var reads empty (shouldn't happen once mounted)
-  return ({ "--dc-mid": "#f0efec", "--dc-surhi": "#184f95", "--dc-defhi": "#a61e1e", "--dc-text": "#111", "--dc-text2": "#555", "--dc-muted": "#888", "--dc-surface": "#fff", "--dc-grid": "#eee", "--dc-def": "#e34948" } as Record<string, string>)[n] || "#999";
 }
 
 function ValuesTable({ D, idx, mk, onClose }: { D: Data; idx: number[]; mk: string; onClose: () => void }) {

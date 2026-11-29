@@ -66,41 +66,6 @@ function weekRangeLabel(mondayDate: Date): string {
  *  "Previous/Current/Next Week" label; further out it's just the date range. Backward
  *  paging is unbounded down to the dataset's actual first day; forward paging stops
  *  at Next week. */
-// function WeekBadge({ weekOffset, setWeekOffset }: { weekOffset: number; setWeekOffset: (n: number) => void }) {
-//   const { D } = useDcData();
-//   const { label, minOffset, maxOffset } = useMemo(() => {
-//     if (!D) return { label: "", minOffset: weekOffset, maxOffset: weekOffset };
-//     const anchor = Math.max(0, D.dates.indexOf(WINDOW_START));
-//     const idx = Math.max(0, Math.min(anchor + weekOffset * 7, D.dates.length - 7));
-//     const range = weekRangeLabel(D.dates[idx]);
-//     const relative = weekOffset === 0 ? "Current Week" : weekOffset === 1 ? "Next Week" : weekOffset === -1 ? "Previous Week" : null;
-//     return {
-//       label: relative ? relative + ", " + range : range,
-//       // Backward paging is unbounded down to the dataset's first day; forward paging
-//       // stops at Next week — there's no data beyond that to show.
-//       minOffset: Math.floor(-anchor / 7),
-//       maxOffset: 1,
-//     };
-//   }, [D, weekOffset]);
-//   return (
-//     <div className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border bg-card p-1 text-[13px]">
-//       <button
-//         type="button" aria-label="Previous week" disabled={weekOffset <= minOffset} onClick={() => setWeekOffset(Math.max(minOffset, weekOffset - 1))}
-//         className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-//       >
-//         <ChevronLeft className="h-3.5 w-3.5" />
-//       </button>
-//       <span className="whitespace-nowrap px-2 font-medium">{label}</span>
-//       <button
-//         type="button" aria-label="Next week" disabled={weekOffset >= maxOffset} onClick={() => setWeekOffset(Math.min(maxOffset, weekOffset + 1))}
-//         className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-//       >
-//         <ChevronRight className="h-3.5 w-3.5" />
-//       </button>
-//     </div>
-//   );
-// }
-
 export function WeekBadge({
   weekOffset,
   setWeekOffset,

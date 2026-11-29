@@ -7,11 +7,10 @@ import { fetchDayAhead, fetchWeather, fetchWeatherAverage } from "@/store/slice/
 import type { WeatherBlocks } from "@/store/features/demandTypes";
 import { NOW } from "@/data/engine";
 
-export const BLOCKS = 96;
-
-/** "00:00" … "23:45" for block b (0-based). */
-export const blockTime = (b: number) =>
-  String(Math.floor(b / 4)).padStart(2, "0") + ":" + String((b % 4) * 15).padStart(2, "0");
+// BLOCKS and blockTime now live in the shared block helpers; imported for local
+// use and re-exported so existing importers of `@/lib/dayahead` keep working.
+import { BLOCKS, blockTime } from "@/lib/blocks";
+export { BLOCKS, blockTime };
 
 export const isoDate = (d: Date) =>
   d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");

@@ -2,7 +2,9 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import type { AvgSupply, AvgSupplyApiResponse, PlantSupplyApiResponse, SupplyDay, SupplyDayDetail, SupplyGraph, SupplyState } from "../features/supplyTypes";
 import BASE_URL from '../../../BASE_URL'
 import { authFetch } from "@/lib/auth";
+import { fetchJson } from "@/lib/apiClient";
 import { cachedJson } from "@/lib/idbCache";
+import { addRequestCases } from "@/store/requestCases";
 
 const initialState: SupplyState = {
     week: null,
@@ -69,11 +71,7 @@ type RangeResult = { graph: SupplyGraph; from: string; to: string; days: (Supply
 async function loadRange({ from_date, to_date, graph, sync }: RangeArgs): Promise<RangeResult> {
     const query = new URLSearchParams({ from_date, to_date, graph });
     const { value: json, changed } = await cachedJson(`plant-supply:${query.toString()}`, async () => {
-        const res = await authFetch(`${BASE_URL}plant-supply/by-category?${query.toString()}`, {
-            headers: { accept: "*/*" },
-        });
-        if (!res.ok) throw new Error(`Failed to fetch plant supply: ${res.statusText}`);
-        return (await res.json()) as PlantSupplyApiResponse;
+        return await fetchJson<PlantSupplyApiResponse>(`${BASE_URL}plant-supply/by-category?${query.toString()}`, "Failed to fetch plant supply");
     }, sync);
     return { graph, from: from_date, to: to_date, days: transformDays(json, graph), changed };
 }
@@ -130,11 +128,7 @@ export const fetchDayPlantSupply = createAsyncThunk<{ date: string; detail: Supp
     "supply/fetchDayPlantSupply",
     async ({ date }) => {
         const query = new URLSearchParams({ from_date: date, to_date: date });
-        const res = await authFetch(`${BASE_URL}plant-supply/by-category?${query.toString()}`, {
-            headers: { accept: "*/*" },
-        });
-        if (!res.ok) throw new Error(`Failed to fetch plant supply: ${res.statusText}`);
-        const json: PlantSupplyApiResponse = await res.json();
+        const json = await fetchJson<PlantSupplyApiResponse>(`${BASE_URL}plant-supply/by-category?${query.toString()}`, "Failed to fetch plant supply");
         return { date, detail: transformDetail(json) };
     }
 );
@@ -176,11 +170,7 @@ export const fetchPeriodPlantSupply = createAsyncThunk<
 >("supply/fetchPeriodPlantSupply", async ({ from_date, to_date, sync }) => {
     const { value, changed } = await cachedJson(`plant-supply-avg:${from_date}:${to_date}`, async () => {
         const query = new URLSearchParams({ from_date, to_date });
-        const res = await authFetch(`${BASE_URL}plant-supply/by-category?${query.toString()}`, {
-            headers: { accept: "*/*" },
-        });
-        if (!res.ok) throw new Error(`Failed to fetch plant supply: ${res.statusText}`);
-        const json: PlantSupplyApiResponse = await res.json();
+        const json = await fetchJson<PlantSupplyApiResponse>(`${BASE_URL}plant-supply/by-category?${query.toString()}`, "Failed to fetch plant supply");
         const days = (json.data ?? []).map(detailOfDay).filter((d): d is SupplyDayDetail => !!d);
         return { days: days.length, detail: averageDetails(days, `${from_date}:${to_date}`) };
     }, sync);
@@ -194,11 +184,7 @@ export const fetchAvgSupply = createAsyncThunk<AvgSupply, { from_date: string; t
     "supply/fetchAvgSupply",
     async ({ from_date, to_date, group_by }) => {
         const query = new URLSearchParams({ from_date, to_date, group_by, include_blocks: "true" });
-        const res = await authFetch(`${BASE_URL}plant-supply/avg-supply?${query.toString()}`, {
-            headers: { accept: "*/*" },
-        });
-        if (!res.ok) throw new Error(`Failed to fetch average supply: ${res.statusText}`);
-        const json: AvgSupplyApiResponse = await res.json();
+        const json = await fetchJson<AvgSupplyApiResponse>(`${BASE_URL}plant-supply/avg-supply?${query.toString()}`, "Failed to fetch average supply");
         const rows = group_by === "category"
             ? (json.category_avg ?? []).map((r) => ({ name: r.category, avg: r.avg_sg, blocks: r.blocks }))
             : (json.technology_avg ?? []).map((r) => ({ name: r.technology, avg: r.avg_sg, blocks: r.blocks }));
@@ -287,122 +273,65 @@ export const supplySlice = createSlice({
     initialState,
     reducers: {},
     extraReducers: (builder) => {
-        builder
-            .addCase(fetchWeekPlantSupply.pending, (state, action) => {
-                state.weekRequestId = action.meta.requestId;
-                // A Sync DB keeps the current charts on screen while it checks the API.
-                if (!action.meta.arg.sync) state.weekLoading = true;
-                state.weekError = null;
-            })
-            .addCase(fetchWeekPlantSupply.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.weekRequestId) return;
-                state.weekLoading = false;
-                const { graph, from, to, days } = action.payload;
-                state.week = { graph, from, to, days };
-            })
-            .addCase(fetchWeekPlantSupply.rejected, (state, action) => {
-                if (action.meta.requestId !== state.weekRequestId) return;
-                state.weekLoading = false;
-                state.weekError = action.error.message || "Failed to load plant supply";
-            })
-            .addCase(fetchMonthPlantSupply.pending, (state, action) => {
-                state.monthRequestId = action.meta.requestId;
-                if (!action.meta.arg.sync) state.monthLoading = true;
-                state.monthError = null;
-            })
-            .addCase(fetchMonthPlantSupply.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.monthRequestId) return;
-                state.monthLoading = false;
-                const { graph, from, to, days } = action.payload;
-                state.month = { graph, from, to, days };
-            })
-            .addCase(fetchMonthPlantSupply.rejected, (state, action) => {
-                if (action.meta.requestId !== state.monthRequestId) return;
-                state.monthLoading = false;
-                state.monthError = action.error.message || "Failed to load plant supply";
-            })
-            .addCase(fetchAvgSupply.pending, (state, action) => {
-                state.avgRequestId = action.meta.requestId;
-                state.avgLoading = true;
-                state.avgError = null;
-            })
-            .addCase(fetchAvgSupply.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.avgRequestId) return;
-                state.avgLoading = false;
-                state.avg = action.payload;
-            })
-            .addCase(fetchAvgSupply.rejected, (state, action) => {
-                if (action.meta.requestId !== state.avgRequestId) return;
-                state.avgLoading = false;
-                state.avg = null;
-                state.avgError = action.error.message || "Failed to load average supply";
-            })
-            .addCase(fetchPeriodAvgSupply.pending, (state, action) => {
-                state.periodRequestId = action.meta.requestId;
-                if (!action.meta.arg.sync) state.periodLoading = true;
-                state.periodError = null;
-            })
-            .addCase(fetchPeriodAvgSupply.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.periodRequestId) return;
-                state.periodLoading = false;
-                const { from, to, days, detail } = action.payload;
-                state.period = { from, to, days, detail };
-            })
-            .addCase(fetchPeriodAvgSupply.rejected, (state, action) => {
-                if (action.meta.requestId !== state.periodRequestId) return;
-                state.periodLoading = false;
-                if (!action.meta.arg.sync) state.periodError = action.error.message || "Failed to load average supply";
-            })
-            .addCase(fetchPeriodPlantSupply.pending, (state, action) => {
-                state.periodRequestId = action.meta.requestId;
-                // A Sync keeps the current charts on screen while it checks the API.
-                if (!action.meta.arg.sync) state.periodLoading = true;
-                state.periodError = null;
-            })
-            .addCase(fetchPeriodPlantSupply.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.periodRequestId) return;
-                state.periodLoading = false;
-                const { from, to, days, detail } = action.payload;
-                state.period = { from, to, days, detail };
-            })
-            .addCase(fetchPeriodPlantSupply.rejected, (state, action) => {
-                if (action.meta.requestId !== state.periodRequestId) return;
-                state.periodLoading = false;
-                if (!action.meta.arg.sync) state.periodError = action.error.message || "Failed to load plant supply";
-            })
-            .addCase(fetchDayPlantSupply.pending, (state, action) => {
-                state.dayRequestId = action.meta.requestId;
-                state.dayLoading = true;
-                state.dayError = null;
-            })
-            .addCase(fetchDayPlantSupply.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.dayRequestId) return;
-                state.dayLoading = false;
-                state.day = action.payload.detail;
-                state.dayDate = action.payload.date;
-            })
-            .addCase(fetchDayPlantSupply.rejected, (state, action) => {
-                if (action.meta.requestId !== state.dayRequestId) return;
-                state.dayLoading = false;
-                state.dayError = action.error.message || "Failed to load plant supply";
-            })
-            // Planning horizon Day ahead (avg-supply, 102110) fills the same day state.
-            .addCase(fetchDayAvgSupply.pending, (state, action) => {
-                state.dayRequestId = action.meta.requestId;
-                state.dayLoading = true;
-                state.dayError = null;
-            })
-            .addCase(fetchDayAvgSupply.fulfilled, (state, action) => {
-                if (action.meta.requestId !== state.dayRequestId) return;
-                state.dayLoading = false;
-                state.day = action.payload.detail;
-                state.dayDate = action.payload.date;
-            })
-            .addCase(fetchDayAvgSupply.rejected, (state, action) => {
-                if (action.meta.requestId !== state.dayRequestId) return;
-                state.dayLoading = false;
-                state.dayError = action.error.message || "Failed to load plant supply";
-            });
+        // A Sync DB keeps the current charts on screen while it checks the API.
+        addRequestCases(builder, fetchWeekPlantSupply, {
+            requestId: { get: (s) => s.weekRequestId, set: (s, id) => { s.weekRequestId = id; } },
+            loading: (s, v) => { s.weekLoading = v; },
+            error: (s, v) => { s.weekError = v; },
+            fulfilled: (s, p) => { s.week = { graph: p.graph, from: p.from, to: p.to, days: p.days }; },
+            skipLoading: (a) => !!a.sync,
+            fallback: "Failed to load plant supply",
+        });
+        addRequestCases(builder, fetchMonthPlantSupply, {
+            requestId: { get: (s) => s.monthRequestId, set: (s, id) => { s.monthRequestId = id; } },
+            loading: (s, v) => { s.monthLoading = v; },
+            error: (s, v) => { s.monthError = v; },
+            fulfilled: (s, p) => { s.month = { graph: p.graph, from: p.from, to: p.to, days: p.days }; },
+            skipLoading: (a) => !!a.sync,
+            fallback: "Failed to load plant supply",
+        });
+        addRequestCases(builder, fetchAvgSupply, {
+            requestId: { get: (s) => s.avgRequestId, set: (s, id) => { s.avgRequestId = id; } },
+            loading: (s, v) => { s.avgLoading = v; },
+            error: (s, v) => { s.avgError = v; },
+            fulfilled: (s, p) => { s.avg = p; },
+            onReject: (s) => { s.avg = null; },
+            fallback: "Failed to load average supply",
+        });
+        addRequestCases(builder, fetchPeriodAvgSupply, {
+            requestId: { get: (s) => s.periodRequestId, set: (s, id) => { s.periodRequestId = id; } },
+            loading: (s, v) => { s.periodLoading = v; },
+            error: (s, v) => { s.periodError = v; },
+            fulfilled: (s, p) => { s.period = { from: p.from, to: p.to, days: p.days, detail: p.detail }; },
+            skipLoading: (a) => !!a.sync,
+            reportReject: (a) => !a.sync,
+            fallback: "Failed to load average supply",
+        });
+        // A Sync keeps the current charts on screen while it checks the API.
+        addRequestCases(builder, fetchPeriodPlantSupply, {
+            requestId: { get: (s) => s.periodRequestId, set: (s, id) => { s.periodRequestId = id; } },
+            loading: (s, v) => { s.periodLoading = v; },
+            error: (s, v) => { s.periodError = v; },
+            fulfilled: (s, p) => { s.period = { from: p.from, to: p.to, days: p.days, detail: p.detail }; },
+            skipLoading: (a) => !!a.sync,
+            reportReject: (a) => !a.sync,
+            fallback: "Failed to load plant supply",
+        });
+        addRequestCases(builder, fetchDayPlantSupply, {
+            requestId: { get: (s) => s.dayRequestId, set: (s, id) => { s.dayRequestId = id; } },
+            loading: (s, v) => { s.dayLoading = v; },
+            error: (s, v) => { s.dayError = v; },
+            fulfilled: (s, p) => { s.day = p.detail; s.dayDate = p.date; },
+            fallback: "Failed to load plant supply",
+        });
+        // Planning horizon Day ahead (avg-supply, 102110) fills the same day state.
+        addRequestCases(builder, fetchDayAvgSupply, {
+            requestId: { get: (s) => s.dayRequestId, set: (s, id) => { s.dayRequestId = id; } },
+            loading: (s, v) => { s.dayLoading = v; },
+            error: (s, v) => { s.dayError = v; },
+            fulfilled: (s, p) => { s.day = p.detail; s.dayDate = p.date; },
+            fallback: "Failed to load plant supply",
+        });
     },
 });
 

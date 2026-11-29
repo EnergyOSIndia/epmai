@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import "@/components/DemandCalendar.css";
+import { KpiStrip } from "@/components/KpiStrip";
 import { ExchangeChart } from "./ExchangeChart";
 import { blockToTime, type BlockPoint, type Exchange, type Market } from "./marketDetailData";
 
@@ -66,13 +67,7 @@ export function MarketChartModal({ charts, index, onIndex, onClose, pointWidth, 
           </div>
 
           {kpis && (
-            <section className="dc-kpis">
-              {kpis.map((k) => (
-                <div className="dc-kpi" key={k[0]}>
-                  <div className="l">{k[0]}</div><div className="v">{k[1]}</div><div className="n">{k[2]}</div>
-                </div>
-              ))}
-            </section>
+            <KpiStrip items={kpis} tone={false} />
           )}
 
           <div className="dc-note" style={{ margin: "2px 0 0" }}>Buy / Sell / MCV / ACV · MW (left) · MCP / ACP · ₹/MWh (right)</div>

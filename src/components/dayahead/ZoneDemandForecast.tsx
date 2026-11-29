@@ -7,7 +7,7 @@
 //  · Weather: weather/zone for the zone picked (Central / East / West).
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { CalendarDays } from "lucide-react";
+import { EmptyState } from "@/components/EmptyState";
 import { istNow } from "@/data/engine";
 import { cn } from "@/lib/utils";
 import { cv } from "@/components/chart/colors";
@@ -141,12 +141,7 @@ export function ZoneDemandForecast({ kind }: { kind: ZoneKind }) {
     body = (
       <>
         {kpiRow(["Total energy", "Peak demand", "Min demand", "Average demand", "Temp range"].map((t) => <KpiCard key={t} title={t} value={null} />))}
-        <div className="grid min-h-0 flex-1 place-items-center rounded-xl border bg-card p-6">
-          <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
-            <CalendarDays className="h-10 w-10" />
-            <p className="text-[13px]">{error ?? `No zone-wise forecast is saved for this ${dayLike ? "date" : kind}.`}</p>
-          </div>
-        </div>
+        <EmptyState card>{error ?? `No zone-wise forecast is saved for this ${dayLike ? "date" : kind}.`}</EmptyState>
       </>
     );
   } else {

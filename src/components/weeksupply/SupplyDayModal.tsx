@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { Chart, type ChartOptions } from "@highcharts/react";
 import "@/components/DemandCalendar.css";
+import { KpiStrip } from "@/components/KpiStrip";
 import { dayChartOptions } from "./DayChartCard";
 import {
   BLOCKS, blockRange,
@@ -83,13 +84,7 @@ export function SupplyDayModal({ cards, index, onIndex, onClose, type, names, cu
           </div>
 
           {kpis && (
-            <section className="dc-kpis">
-              {kpis.map((k) => (
-                <div className="dc-kpi" key={k[0]}>
-                  <div className="l">{k[0]}</div><div className="v">{k[1]}</div><div className="n">{k[2]}</div>
-                </div>
-              ))}
-            </section>
+            <KpiStrip items={kpis} tone={false} />
           )}
 
           <div className="dc-note" style={{ margin: "2px 0 0" }}>Total supply · MW</div>

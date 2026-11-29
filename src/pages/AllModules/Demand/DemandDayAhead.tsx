@@ -3,7 +3,8 @@
 // from the day-ahead API and the weather from the weather API (see src/lib/dayahead.ts). The
 // chart, weather card, KPI card and tables it uses live in src/components/dayahead/.
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, CalendarDays } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
+import { EmptyState } from "@/components/EmptyState";
 import { NOW } from "@/data/engine";
 import { cn } from "@/lib/utils";
 import {
@@ -119,12 +120,7 @@ function StatePanel({ tone, title, msg }: { tone?: "error"; title: string; msg: 
       </div>
     );
   }
-  return (
-    <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
-      <CalendarDays className="h-10 w-10" />
-      <p className="text-[13px]">{msg}</p>
-    </div>
-  );
+  return <EmptyState>{msg}</EmptyState>;
 }
 
 function Skeleton({ dateCtl }: { dateCtl: ReactNode }) {

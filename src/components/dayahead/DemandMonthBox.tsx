@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import "@/components/DemandCalendar.css";
+import { KpiStrip } from "@/components/KpiStrip";
 import type { DayAheadData } from "@/store/features/demandTypes";
 import { blockTime, buildActuals } from "@/lib/dayahead";
 import { ForecastChart } from "./ForecastChart";
@@ -95,13 +96,7 @@ export function DemandDayModal({ days, index, onIndex, onClose }: {
             <button onClick={onClose}>Close</button>
           </div>
           {kpis && (
-            <section className="dc-kpis">
-              {kpis.map((k) => (
-                <div className="dc-kpi" key={k[0]}>
-                  <div className="l">{k[0]}</div><div className="v">{k[1]}</div><div className="n">{k[2]}</div>
-                </div>
-              ))}
-            </section>
+            <KpiStrip items={kpis} tone={false} />
           )}
           <div style={{ height: 470 }}>
             {day.forecast && <ForecastChart forecast={day.forecast} actuals={actuals} date={day.date} />}

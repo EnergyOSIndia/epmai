@@ -3,9 +3,11 @@ import { DAY, MON } from "@/data/engine";
 import { groupsFor, splitByGroup, type GroupBy } from "@/features/loadgrid/breakdown";
 import { useDcData } from "@/features/loadgrid/data";
 import type { DemandCalendarData } from "@/store/features/demandTypes";
+import { niceStep, linePath, areaPath, singleStats, type Geom } from "@/lib/chartMath";
+import { BLOCKS, blockTime } from "@/lib/blocks";
+import { KpiStrip } from "@/components/KpiStrip";
 import "./DemandCalendar.css";
 
-const BLOCKS = 96;
 export const WINDOW_START = "2019-04-01";
 
 // Helper to format ISO date YYYY-MM-DD
@@ -17,33 +19,6 @@ function toIsoDate(d: Date): string {
 }
 
 const mw = (v: number) => Math.round(v).toLocaleString("en-IN");
-
-/** "HH:MM" for a 15-min block index (0-based): 0 -> "00:00", 95 -> "23:45". */
-function blockTime(b: number): string {
-  const mins = b * 15;
-  return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
-}
-
-type Geom = { x: (b: number) => number; y: (v: number) => number };
-const linePath = (a: number[], g: Geom) => a.map((v, b) => (b ? "L" : "M") + g.x(b) + "," + g.y(v)).join("");
-const areaPath = (lo: number[], hi: number[], g: Geom) => {
-  let d = "M" + g.x(0) + "," + g.y(hi[0]);
-  for (let b = 1; b < hi.length; b++) d += "L" + g.x(b) + "," + g.y(hi[b]);
-  for (let b = hi.length - 1; b >= 0; b--) d += "L" + g.x(b) + "," + g.y(lo[b]);
-  return d + "Z";
-};
-function niceStep(range: number, n: number) {
-  const s = range / n, p = Math.pow(10, Math.floor(Math.log10(s || 1))), f = s / p;
-  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
-}
-
-/** Peak/min/average/energy over a 96-block (15-min) series — used for Demand's
- *  single-series "day energy" chip and modal KPIs (mirrors Month-ahead's `sStats`). */
-function singleStats(a: number[]) {
-  let pk = 0, mn = 0, sum = 0;
-  a.forEach((v, b) => { if (v > a[pk]) pk = b; if (v < a[mn]) mn = b; sum += v; });
-  return { pk, mn, avg: sum / a.length, mu: (sum * 0.25) / 1000 };
-}
 
 type Layer = { name: string; color: string; v: number[] };
 type DayData = { key: string; label: string; date: number; weekday: number; F: number[]; avail: number[]; layers: Layer[] };
@@ -63,100 +38,6 @@ function blockTipHtml(d: { label: string; layers: Layer[]; F: number[]; avail: n
     `<div class="r"><span>${gap < 0 ? "Deficit" : "Surplus"}</span><b class="${gap < 0 ? "neg" : "pos"}">${gap < 0 ? "" : "+"}${mw(gap)}</b></div>`;
   return html;
 }
-
-// export function WeekSupplyGrid({ groupBy, weekOffset = 0, mod }: { groupBy: GroupBy; weekOffset?: number; mod: "supply" | "demand" }) {
-//   const { D, err } = useDcData();
-//   const isDemand = mod === "demand";
-//   const groups = useMemo(() => groupsFor(groupBy), [groupBy]);
-
-//   const perDay = useMemo((): DayData[] => {
-//     if (!D) return [];
-//     const anchor = Math.max(0, D.dates.indexOf(WINDOW_START));
-//     // weekOffset shifts a full 7 days at a time (Previous/Current/Next week),
-//     // clamped so the window never runs past either end of the dataset.
-//     const idx = Math.max(0, Math.min(anchor + weekOffset * 7, D.dates.length - 7));
-//     return D.dates.slice(idx, idx + 7).map((iso, k) => {
-//       const i = idx + k;
-//       const [y, m, d] = iso.split("-").map(Number);
-//       const weekday = new Date(y, m - 1, d).getDay();
-//       const avail = D.av[i];
-//       // Demand has no stack: a single "Demand met" area, same as Month-ahead's
-//       // plain "dem" mode — Graph Type (Category/Technology/...) is Supply-only.
-//       const split = isDemand ? null : splitByGroup(avail, groups);
-//       const layers = isDemand
-//         ? [{ name: "Demand met", color: "var(--dc-sur)", v: D.dem[i] }]
-//         : groups.map((g, gi) => ({ name: g.name, color: g.color, v: split![gi] }));
-//       return {
-//         key: iso, label: DAY[weekday] + " " + d + " " + MON[m - 1],
-//         date: d, weekday,
-//         F: D.dem[i], avail,
-//         layers,
-//       };
-//     });
-//   }, [D, groups, weekOffset, isDemand]);
-
-//   const range = useMemo((): [number, number] => {
-//     if (!perDay.length) return [0, 1];
-//     const all = perDay.flatMap((d) => [...d.F, ...d.avail]);
-//     return [0, Math.max(...all) || 1];
-//   }, [perDay]);
-
-//   const working = perDay.filter((d) => d.weekday >= 1 && d.weekday <= 5);
-//   const weekend = perDay.filter((d) => d.weekday === 0 || d.weekday === 6);
-
-//   const [tip, setTip] = useState<{ x: number; y: number; html: string } | null>(null);
-//   const showTip = useCallback((e: { clientX: number; clientY: number }, html: string) => {
-//     const vw = window.innerWidth, vh = window.innerHeight, tw = 230, th = 180;
-//     let lx = e.clientX + 16; if (lx + tw > vw - 8) lx = e.clientX - tw - 16; if (lx < 8) lx = 8;
-//     setTip({ x: lx, y: Math.max(8, Math.min(e.clientY - th / 2, vh - th - 8)), html });
-//   }, []);
-//   const hideTip = useCallback(() => setTip(null), []);
-
-//   const [openKey, setOpenKey] = useState<string | null>(null);
-//   const openIdx = openKey != null ? perDay.findIndex((d) => d.key === openKey) : -1;
-
-//   // 3x3: Mon/Tue/Wed · Thu/Fri/Remark(working) · Sat/Sun/Remark(weekend). Each
-//   // Remark is built the same way as a day cell — a block-by-block average across
-//   // its group's days, drawn as the same stacked-area + demand-line chart.
-//   const row1 = working.slice(0, 3);
-//   const row2 = working.slice(3, 5);
-//   const dayCell = (d: DayData) => (
-//     <WeekDayCell key={d.key} d={d} range={range} isDemand={isDemand} onOpen={() => setOpenKey(d.key)} showTip={showTip} hideTip={hideTip} />
-//   );
-
-//   if (err) return <p className="dc-note">Could not load the week's {isDemand ? "demand" : "supply"} data. Reload the page to try again.</p>;
-//   if (!perDay.length) return <p className="dc-note">Loading week's {isDemand ? "demand" : "supply"} data…</p>;
-
-//   return (
-//     <div className="dc-root">
-//       <div className="dc-cal-scroll">
-//         <div className="dc-cal" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
-//           {row1.map(dayCell)}
-//           {row2.map(dayCell)}
-//           <RemarkDayCell title="Remarks" days={working} range={range} isDemand={isDemand} showTip={showTip} hideTip={hideTip} />
-//           {weekend.map(dayCell)}
-//           <RemarkDayCell title="Remarks" days={weekend} range={range} isDemand={isDemand} showTip={showTip} hideTip={hideTip} />
-//         </div>
-//       </div>
-
-//       <p className="dc-note">
-//         {isDemand
-//           ? "Pk = day's peak demand · chip = day energy (MU) · Remark = that group's block-by-block average, Mon–Fri or Sat–Sun, drawn the same way as a day · hover a day for block values · click a day to open it full size."
-//           : "Pk = day's peak demand · chip = tightest block (blue surplus, red deficit) · Remark = that group's block-by-block average, Mon–Fri or Sat–Sun, drawn the same way as a day · hover a day for block values · click a day to open it full size."}
-//       </p>
-
-//       {openIdx >= 0 && (
-//         <WeekDayModal
-//           days={perDay} i={openIdx} range={range} isDemand={isDemand}
-//           onClose={() => setOpenKey(null)} setDay={(k) => setOpenKey(perDay[k].key)}
-//           showTip={showTip} hideTip={hideTip}
-//         />
-//       )}
-
-//       {tip && <div className="dc-tip" style={{ left: tip.x, top: tip.y }} dangerouslySetInnerHTML={{ __html: tip.html }} />}
-//     </div>
-//   );
-// }
 
 export function WeekSupplyGrid({
   groupBy,
@@ -493,13 +374,7 @@ function WeekDayModal({ days, i, range, isDemand, onClose, setDay, showTip, hide
           <button onClick={onClose}>Close</button>
         </div>
 
-        <section className="dc-kpis">
-          {kpis.map((k) => (
-            <div className="dc-kpi" key={k[0]}>
-              <div className="l">{k[0]}</div><div className={"v " + k[3]}>{k[1]}</div><div className="n">{k[2]}</div>
-            </div>
-          ))}
-        </section>
+        <KpiStrip items={kpis} />
 
         <ul className="dc-legend">
           {isDemand ? (
