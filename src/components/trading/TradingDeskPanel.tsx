@@ -2,9 +2,10 @@
 // block bids and their approval, bid / submission / trade status — for each market (DAM, RTM,
 // GDAM, HPDAM) and exchange (IEX, PXIL, HPX).
 //
-// UI only for now: every number comes from `sampleDay` (deterministic per market / exchange / date)
-// and the action buttons only show a notice. Swap `sampleDay` for the APIs when they are ready.
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+// RTM → Scheduling reads the RTM scheduler (GET /optimization/rtm-schedule) and "Run Scheduling" runs it.
+// Every other view and market still uses `sampleDay` (deterministic per market / exchange / date), and their
+// action buttons only show a notice until their APIs are ready.
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Download, Menu, RotateCw, Send } from "lucide-react";
 import { cv } from "@/components/chart/colors";
@@ -12,6 +13,7 @@ import { KpiCard } from "@/components/dayahead/KpiCard";
 import { BLOCKS, blockTime as startTime } from "@/lib/blocks";
 import { todayIso } from "@/lib/dayahead";
 import { cn } from "@/lib/utils";
+import { fetchRtmDesk, runRtmSchedule, type RtmDesk } from "@/data/optimizationApi";
 
 // ── Markets, exchanges, views ──────────────────────────────────────────────────────────────────
 type MarketId = "dam" | "rtm" | "gdam" | "hpdam";
@@ -72,6 +74,15 @@ function sampleDay(market: MarketId, exchange: Exchange, date: string): Day {
   }
   const sources = SOURCE_NAMES.map((n, k) => ({ n, v: forecast.map((f, i) => r1(Math.max(0, (f / SOURCE_NAMES.length) * (0.5 + ((k * 37 + i) % 11) / 10) + (rnd() - 0.5) * 6))) }));
   return { forecast, supply, gap, acp, bid, traded, sources, price };
+}
+
+/** The RTM desk as a Day: the chart's gap is the final gap (scheduled supply − forecast). */
+function deskDay(d: RtmDesk): Day {
+  const zero = d.demand.map(() => 0);
+  return {
+    forecast: d.demand, supply: d.supply, gap: d.final_gap, acp: d.price_rs_mwh, bid: zero, traded: zero,
+    sources: d.categories.map((c) => ({ n: c.category, v: c.mw })), price: zero,
+  };
 }
 
 /** The current IST block (0-based) and today's ISO date. */
@@ -234,6 +245,7 @@ function WindowNav({ win, market }: { win: ReturnType<typeof useWindow>; market:
 
 // ── Views ──────────────────────────────────────────────────────────────────────────────────────
 type ViewProps = { market: MarketId; exchange: Exchange; date: string; day: Day; nowB: number; live: boolean; notify: (s: string) => void };
+type SchedProps = ViewProps & { desk?: RtmDesk; onRun?: () => void };
 
 // The RTM Scheduling page's layout: a left column (RLDC revision, IDF forecast switch, actions), the
 // gap chart beside it, then the schedule table across the full width — ~38 unlabeled rows as on the
@@ -262,7 +274,20 @@ function schedRows(day: Day, seed: string) {
   return rows;
 }
 
-function SchedulingView({ market, exchange, date, day, nowB, live, notify }: ViewProps) {
+/** Rows from the RTM scheduler: gaps, price, totals, then each category and each plant (scheduled MW). */
+function deskRows(d: RtmDesk) {
+  return [
+    { n: "Gap (MW)", v: d.gap, plain: true },
+    { n: "Final gap (MW)", v: d.final_gap, plain: true },
+    { n: "Forecast price (₹/MWh)", v: d.price_rs_mwh, hi: true },
+    { n: "Total supply (MW)", v: d.supply, plain: true },
+    { n: "Forecast (MW)", v: d.demand, plain: true },
+    ...d.categories.map((c) => ({ n: `${c.category} (MW)`, v: c.mw })),
+    ...d.plants.map((p) => ({ n: `${p.plant} (MW)`, v: p.mw })),
+  ] as { n: string; v: number[]; hi?: boolean; plain?: boolean }[];
+}
+
+function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk, onRun }: SchedProps) {
   const g = groupSize(market), span = 20 / g; // 20 blocks: 10 RTM sessions or 5 hours
   // The left panel covers the first PANEL_COLS block columns and the chart the rest. Today opens so
   // the chart starts at the current session / hour (the table shows the ones before it under the
@@ -271,7 +296,7 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify }: Vie
   const win = useWindow(market, nowB, span, live, PANEL_COLS / g);
   const from = win.start * g, to = win.end * g;
   const [idf, setIdf] = useState<"Auto" | "Manual">("Manual");
-  const rows = useMemo(() => schedRows(day, `${market}|${exchange}|${date}`), [day, market, exchange, date]);
+  const rows = useMemo(() => (desk ? deskRows(desk) : schedRows(day, `${market}|${exchange}|${date}`)), [desk, day, market, exchange, date]);
   const data = useMemo(() => Array.from({ length: to - from }, (_, k) => {
     const i = from + k;
     return { b: String(i + 1), t: blockTime(i), gap: day.gap[i], forecast: day.forecast[i], supply: day.supply[i] };
@@ -280,8 +305,8 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify }: Vie
   const isNow = (i: number) => live && i === nowB;
   const dark = "rounded-lg px-4 py-3 text-[13px]";
   const darkStyle = { background: "var(--sidebar)", color: "var(--sidebar-fg)" };
-  const action = (label: string, color: string) => (
-    <button key={label} type="button" onClick={() => notify(`${label} will be connected to the API.`)}
+  const action = (label: string, color: string, onClick?: () => void) => (
+    <button key={label} type="button" onClick={onClick ?? (() => notify(`${label} will be connected to the API.`))}
       className="h-9 w-full rounded-md text-[13px] font-medium text-white shadow-sm transition-opacity hover:opacity-90" style={{ background: color }}>{label}</button>
   );
   const head = "border border-white/10 px-1 py-1.5 text-center text-[11px] font-semibold";
@@ -314,7 +339,7 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify }: Vie
             </div>
             {action("Download Report", cv("--pos"))}
             {action("Run with Exchange", cv("--c-ipp"))}
-            {action("Run Scheduling", cv("--pos"))}
+            {action("Run Scheduling", cv("--pos"), onRun)}
             {action("Download Snapshot", cv("--pos"))}
             {action("Forecast Decision Graph", cv("--c-ipp"))}
           </div>
@@ -695,7 +720,35 @@ export function TradingDeskPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   const nowB = istNowBlock();
   const live = date === today;
-  const day = useMemo(() => sampleDay(market, exchange, date), [market, exchange, date]);
+
+  // RTM Scheduling comes from the RTM scheduler; refetched after "Run Scheduling".
+  const useDesk = market === "rtm" && view === "sched";
+  const [desk, setDesk] = useState<{ date: string; data: RtmDesk } | null>(null);
+  const [deskFailure, setDeskFailure] = useState<{ date: string; message: string } | null>(null);
+  const [deskRefresh, setDeskRefresh] = useState(0);
+  useEffect(() => {
+    if (!useDesk) return;
+    let alive = true;
+    fetchRtmDesk(date)
+      .then((d) => { if (alive) { setDesk({ date, data: d }); setDeskFailure(null); } })
+      .catch((e: Error) => { if (alive) setDeskFailure({ date, message: e.message }); });
+    return () => { alive = false; };
+  }, [useDesk, date, deskRefresh]);
+  const deskData = useDesk && desk?.date === date ? desk.data : undefined;
+  const deskError = deskFailure?.date === date ? deskFailure.message : null;
+  const runScheduling = async () => {
+    if (!live) { setNotice("Run Scheduling plans today from the next gate closure; switch the trade date to today."); return; }
+    setNotice("Running RTM scheduling…");
+    try {
+      const r = await runRtmSchedule();
+      setNotice(`RTM scheduling done: blocks ${r.from.block}–${r.to.block}, ${r.plants_moved.length} plants stepped, buy ${r.buy_mu} MU, sell ${r.sell_mu} MU.`);
+      setDeskRefresh((n) => n + 1);
+    } catch (e) {
+      setNotice(`RTM scheduling failed: ${(e as Error).message}`);
+    }
+  };
+
+  const day = useMemo(() => (deskData ? deskDay(deskData) : sampleDay(market, exchange, date)), [deskData, market, exchange, date]);
   const props: ViewProps = { market, exchange, date, day, nowB, live, notify: setNotice };
   const key = `${market}|${exchange}|${date}|${view}`;
 
@@ -727,7 +780,9 @@ export function TradingDeskPanel() {
             <button type="button" aria-label="Next day" onClick={() => setDate(addDays(date, 1))} className="grid h-6 w-6 place-items-center rounded-md border bg-card hover:bg-accent"><ArrowRight className="h-3.5 w-3.5" /></button>
             {live && <span className="num text-[11px] text-muted-foreground">· Block {nowB + 1}</span>}
           </div>
-          <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: "var(--warn-soft)" }}>Sample data</span>
+          <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: useDesk ? "var(--pos-soft)" : "var(--warn-soft)" }}>
+            {useDesk ? (deskData ? "Live data" : deskError ? "No data" : "Loading…") : "Sample data"}
+          </span>
         </div>
       </div>
       {notice && (
@@ -737,7 +792,12 @@ export function TradingDeskPanel() {
       )}
 
       <div key={key}>
-        {view === "sched" && <SchedulingView {...props} />}
+        {view === "sched" && useDesk && !deskData && (
+          <Panel title="RTM scheduling">
+            <p className="py-6 text-center text-[12.5px] text-muted-foreground">{deskError ?? "Loading the RTM schedule…"}</p>
+          </Panel>
+        )}
+        {view === "sched" && (!useDesk || deskData) && <SchedulingView {...props} desk={deskData} onRun={useDesk ? runScheduling : undefined} />}
         {view === "single" && <SingleBidView {...props} />}
         {view === "singleApp" && <SingleBidView {...props} approval />}
         {view === "block" && <BlockBidView {...props} />}
