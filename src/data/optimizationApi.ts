@@ -104,6 +104,46 @@ export async function fetchOptimization(tf: HorizonId = "da", method?: OptMethod
   return req;
 }
 
+// ── RTM scheduling desk (GET /optimization/rtm-schedule, POST /optimization/rtm-schedule/run) ──
+/** 96 blocks per array. Plant MW is the latest RTM run's dispatch; a block no run covers carries the
+ *  plant's schedule (SG) and a null optimization_time. gap = SG supply − demand; final_gap = scheduled
+ *  supply − demand (+ surplus to sell, − deficit to buy). */
+export interface RtmDesk {
+  ts_date: string; mode: "latest" | "run";
+  demand: number[]; price_rs_mwh: number[];
+  supply_sg: number[]; supply: number[]; gap: number[]; final_gap: number[];
+  net_position: (number | null)[];
+  categories: { category: string; mw: number[] }[];
+  plants: { plant: string; category: string; rate_rs_mwh: number; mw: number[]; sg: number[]; optimization_time: (string | null)[] }[];
+}
+
+export interface RtmRunResult {
+  optimization_time: string; status: string; start_state: string;
+  from: { ts_date: string; block: number }; to: { ts_date: string; block: number };
+  buy_mu: number; sell_mu: number; saving_rs: number;
+  plants_moved: { plant: string; start_mw: number; end_mw: number }[];
+}
+
+async function optJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await authFetch(`${OPT_BASE}${path}`, { ...init, headers: { accept: "application/json" } });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(typeof err.detail === "string" ? err.detail : err.detail?.message ?? JSON.stringify(err.detail));
+  }
+  return (await res.json()) as T;
+}
+
+export async function fetchRtmDesk(date: string): Promise<RtmDesk> {
+  const d = await optJson<Partial<RtmDesk>>(`/rtm-schedule?target_date=${date}`);
+  // An older backend returns plant MW only; the desk needs the demand, price and supply arrays.
+  if (!Array.isArray(d.demand) || !Array.isArray(d.final_gap) || !Array.isArray(d.categories)) {
+    throw new Error("The RTM schedule API on this server is out of date (no demand / supply data); deploy the latest backend.");
+  }
+  return d as RtmDesk;
+}
+/** Runs the rolling RTM schedule now (from the next gate closure, today) and saves it. */
+export const runRtmSchedule = () => optJson<RtmRunResult>("/rtm-schedule/run?save=true", { method: "POST" });
+
 export function getCachedApiResponse(tf: HorizonId = "da", method?: OptMethod): OptApiResponse | null {
   const m = method ?? _method;
   const { target_date, horizon } = horizonToParams(tf);
