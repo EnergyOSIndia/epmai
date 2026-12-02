@@ -89,8 +89,8 @@ export interface WeatherApiResponse {
     locations: Record<string, { current: WeatherBlocks; reference: unknown }>;
 }
 
-/** GET /day_ahead?date= — the day's System Forecast plus, for today or earlier, the actuals. */
-/** day_ahead?data_id=102110&from_date&to_date&location_id&forecasted_by — one entry per day;
+/** GET /Demand_forcast?date= — the day's System Forecast plus, for today or earlier, the actuals. */
+/** Demand_forcast?data_id=102110&from_date&to_date&location_id&forecasted_by — one entry per day;
  *  past days (`show_actuals`) also carry actual, roastering, MAPE and UDM per block. */
 export interface DayAheadApiResponse {
     data_id: number;
@@ -214,12 +214,12 @@ export interface DemandState {
     weatherLoading: boolean;
     weatherError: string | null;
     weatherRequestId: string | null;
-    // Week ahead (day_ahead API, data_id=102120): one DayAheadData per day of the Monday–Sunday week.
+    // Week ahead (Demand_forcast API, data_id=102120): one DayAheadData per day of the Monday–Sunday week.
     weekAhead: { from: string; days: DayAheadData[] } | null;
     weekAheadLoading: boolean;
     weekAheadError: string | null;
     weekAheadRequestId: string | null;
-    // Month ahead (day_ahead API, data_id=102130): one DayAheadData per day of the calendar month.
+    // Month ahead (Demand_forcast API, data_id=102130): one DayAheadData per day of the calendar month.
     monthAhead: { from: string; days: DayAheadData[] } | null;
     monthAheadLoading: boolean;
     monthAheadError: string | null;

@@ -1,6 +1,6 @@
 // Demand · Zone-wise demand (Details → Intra-day / Day / Week / Month ahead → Demand → Zone-wise
 // demand): the Demand Forecast layout — KPI row with the period control, 96-block chart, weather
-// card, error analysis, period breakdown — for the three zones (EZ, WZ, CZ) on one chart.
+// card, error analysis, period breakdown — for the three zones (ED, WD, CD) on one chart.
 //  · Demand: zone-demand/data (Intra-day 102100, Day ahead 102110) or zone-demand/average
 //    (Week 102120, Month 102130), one call per zone; solid where there is an actual, dotted after.
 //  · KPIs, period breakdown and error bands: the three zones added together.
@@ -25,7 +25,7 @@ import { ZoneDemandChart } from "./ZoneDemandChart";
 export type ZoneKind = "intraday" | "day" | "week" | "month";
 const DATA_ID: Record<ZoneKind, number> = { intraday: 102100, day: 102110, week: 102120, month: 102130 };
 const NAME: Record<ZoneKind, string> = { intraday: "Intra-day", day: "Day-Ahead", week: "Week-Ahead", month: "Month-Ahead" };
-const ZONE_NAME = Object.fromEntries(ZONES.map((z) => [z.id, `${z.name} (${z.code})`])) as Record<string, string>;
+const ZONE_NAME = Object.fromEntries(ZONES.map((z) => [z.id, `${z.name} (${z.code})`])) as Record<string, string>; // "East Discom (ED)"
 
 const n2 = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const card = "min-h-0 rounded-xl border bg-card p-3";
@@ -148,7 +148,7 @@ export function ZoneDemandForecast({ kind }: { kind: ZoneKind }) {
     body = (
       <>
         {kpiRow(<>
-          <KpiCard title="Total energy" strip={cv("--c-isgs")} value={n2(k.total) + " MWh"} caption="EZ + WZ + CZ · 96 blocks summed" />
+          <KpiCard title="Total energy" strip={cv("--c-isgs")} value={n2(k.total) + " MWh"} caption="ED + WD + CD · 96 blocks summed" />
           <KpiCard title="Peak demand" strip={cv("--neg")} value={n2(k.peak) + " MW"} caption={`Block ${k.peakB + 1} · all zones`} />
           <KpiCard title="Min demand" strip={cv("--demand")} value={k.min.toFixed(2) + " MW"} caption="Lowest 15-min block" />
           <KpiCard title="Average demand" strip={cv("--c-ipp")} value={k.avg.toFixed(2) + " MW"} caption="Mean 15-min block" />

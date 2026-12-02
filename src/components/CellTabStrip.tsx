@@ -1,7 +1,7 @@
 import { useParams } from "@tanstack/react-router";
 import { isMod } from "@/data/engine";
 import { SUBS } from "@/data/insights";
-import { useCellTab } from "@/lib/horizon";
+import { useCellTab, useModuleTf } from "@/lib/horizon";
 import { cn } from "@/lib/utils";
 
 /** The cell page's views (Overview + each detail metric) as a segmented strip in the header,
@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 export function CellTabStrip() {
   const { moduleId } = useParams({ strict: false }) as { moduleId?: string };
   const { tab, setTab } = useCellTab();
+  const { tf } = useModuleTf();
   if (!isMod(moduleId)) return null;
 
   // Supply Availability also gets "Supply Bifurcation" (second): its Graph Type day / week / month
@@ -16,7 +17,9 @@ export function CellTabStrip() {
   // Market Intelligence gets "Market Detail" (second): the Planning-horizon Market Detail page.
   const extra = moduleId === "supply" ? [{ id: "bifurcation", n: "Supply Bifurcation" }]
     : moduleId === "mi" ? [{ id: "marketdetail", n: "Market Detail" }] : [];
-  const items = [{ id: "overview", n: "Overview" }, ...extra, ...SUBS[moduleId].map((s) => ({ id: s.id, n: s.n }))];
+  // Optimization & Scheduling at Intra-day also gets "Exchange" (last): the exchange trading desk.
+  const after = moduleId === "opt" && tf === "id" ? [{ id: "exchange", n: "Exchange" }] : [];
+  const items = [{ id: "overview", n: "Overview" }, ...extra, ...SUBS[moduleId].map((s) => ({ id: s.id, n: s.n })), ...after];
   const active = items.some((i) => i.id === tab) ? tab : "overview";
 
   return (

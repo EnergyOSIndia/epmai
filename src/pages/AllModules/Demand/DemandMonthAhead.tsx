@@ -11,7 +11,7 @@ import { DemandPeriodForecast } from "@/components/dayahead/DemandPeriodForecast
 
 /** Demand · Month ahead — Planning-horizon view. Same Mon–Sun calendar as Supply's month ahead:
  *  one box per date (day number, peak forecast, forecast energy) with a tiny Day-ahead forecast
- *  chart (Actual, UDM, System Forecast, Roastering, MAPE) from the day_ahead API with data_id 102130, cached in IndexedDB (Sync DB re-checks the API).
+ *  chart (Actual, UDM, System Forecast, Roastering, MAPE) from the Demand_forcast API with data_id 102130, cached in IndexedDB (Sync DB re-checks the API).
  *  Click a day to open it full size. Opens on the current month; goes forward up to next month and
  *  back freely. The month lives in the URL (?month=2026-10). */
 function DemandMonthAheadCalendar() {

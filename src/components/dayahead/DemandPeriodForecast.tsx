@@ -25,7 +25,7 @@ import { ForecastDateControl } from "./ForecastDateControl";
 import { KpiCard } from "./KpiCard";
 import { PeriodBreakdown } from "./PeriodBreakdown";
 import { WeatherCard } from "./WeatherCard";
-import { ZONES, useDivisions, useZoneLine, useZoneWeather, type ZoneId } from "@/lib/zoneDemand";
+import { ZONES, discomName, useDivisions, useZoneLine, useZoneWeather, type ZoneId } from "@/lib/zoneDemand";
 
 const n2 = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const card = "min-h-0 rounded-xl border bg-card p-3";
@@ -182,15 +182,18 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
   const dayWeather = useWeather(wxDate);
   const avgWeather = useWeatherAverage(fromIso, toIso, kind === "week" || kind === "month");
   const periodWx = (kind === "week" || kind === "month") && (avgWeather.loading || avgWeather.locations.length > 0);
-  const zwx = useZoneWeather(zone, dataId, fromIso, toIso);
+  // A division: its own weather (weather/division); a discom: weather/zone.
+  const zwx = useZoneWeather(zone, dataId, fromIso, toIso, divisionId);
   const zoneWeather = useMemo(() => ({
     locations: zone ? [zone] : [], days: zone && zwx.day ? { [zone]: zwx.day } : {}, loading: zwx.loading, error: null,
   }), [zone, zwx.day, zwx.loading]);
   const weather = zone ? zoneWeather : periodWx ? avgWeather : dayWeather;
   const wxDay = zone ? zwx.day : weather.days[location];
-  // MP's three zones are its three discoms (Poorv / Madhya / Paschim Kshetra): "East Discom (EZ)".
-  const discomOf = (z: (typeof ZONES)[number]) => `${z.name.replace(/ zone$/i, "")} Discom (${z.code})`;
+  // MP's three zones are its three discoms (Poorv / Madhya / Paschim Kshetra): "East Discom (ED)".
+  const discomOf = (z: (typeof ZONES)[number]) => discomName(z.id);
   const zoneName = (id: string) => { const z = ZONES.find((x) => x.id === id); return z ? discomOf(z) : id; };
+  // The weather card's name: the division's when one is picked ("East Discom (ED) · ED02").
+  const wxName = (id: string) => zoneName(id) + (divisionCode ? ` · ${divisionCode}` : "");
 
   // Region pickers in the KPI row, where the Region widget was. Day ahead: four cards — Country
   // (India) → State (Madhya Pradesh) → Zone → Division — each listing the level under the one above.
@@ -308,7 +311,7 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
               {/* An average day isn't "today": it shows its peak, with no "now" marker. */}
               {zone ? (
                 // A zone: its own weather (weather/zone), no city list.
-                <WeatherCard weather={weather} date={dayLike ? wxDate : `avg:${fromIso}`} location={zone} onLocation={() => {}} label={zoneName} emptyText="No data available" />
+                <WeatherCard weather={weather} date={dayLike ? wxDate : `avg:${fromIso}`} location={zone} onLocation={() => {}} label={wxName} emptyText="No data available" />
               ) : (
                 <WeatherCard weather={weather} date={periodWx ? `avg:${fromIso}` : wxDate} location={location} onLocation={setLocation} />
               )}

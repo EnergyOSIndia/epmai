@@ -5,6 +5,8 @@
 //                           (avg_actual_demand, avg_forecast_demand, avg_udm, avg_mape).
 //  · weather/zone         — the zone's weather per day and block (mean of its locations); a week /
 //                           month is averaged block by block here into one day.
+//  · weather/division     — the same for one division (mean of its locations), by discom + location_id;
+//                           Week / Month come back already averaged (top-level `blocks`).
 //  · division-demand/data | /average — the same for one division of a zone (CZ01 …), by location_id;
 //    division-demand/divisions lists a zone's divisions.
 // Zone / division demand APIs take the discom as `discom` (central / east / west); weather/zone
@@ -16,11 +18,14 @@ import { BLOCKS, toWeatherDay, todayIso, type WeatherDay } from "@/lib/dayahead"
 import type { MeanForecastLine, WeatherBlocks } from "@/store/features/demandTypes";
 
 export type ZoneId = "central" | "east" | "west";
-export const ZONES: { id: ZoneId; code: "CZ" | "EZ" | "WZ"; name: string }[] = [
-  { id: "east", code: "EZ", name: "East zone" },
-  { id: "west", code: "WZ", name: "West zone" },
-  { id: "central", code: "CZ", name: "Central zone" },
+// MP's three zones are its three discoms: shown as "East Discom (ED)" etc.
+export const ZONES: { id: ZoneId; code: "CD" | "ED" | "WD"; name: string }[] = [
+  { id: "east", code: "ED", name: "East Discom" },
+  { id: "west", code: "WD", name: "West Discom" },
+  { id: "central", code: "CD", name: "Central Discom" },
 ];
+/** "East Discom (ED)". */
+export const discomName = (z: ZoneId) => { const x = ZONES.find((y) => y.id === z)!; return `${x.name} (${x.code})`; };
 
 /** One zone's 96 blocks; a value is null where the API has none (e.g. actual for future blocks). */
 export type ZoneLine = { actual: (number | null)[]; forecast: (number | null)[]; udm: (number | null)[]; mape: (number | null)[]; periodMape: number | null };
@@ -88,10 +93,15 @@ async function loadZoneLine(zone: ZoneId, dataId: number, from: string, to: stri
 type WxBlock = { block: number } & Partial<Record<keyof WeatherBlocks, number | null>>;
 const WX_FIELDS = ["cloudCover", "relativeHumidity", "temperature", "temperatureDewPoint", "temperatureFeelsLike", "windGust", "windSpeed"] as const;
 
-/** weather/zone → one day (a week / month is the block-by-block average of its days with data). */
-async function loadZoneWeather(zone: ZoneId, dataId: number, from: string, to: string): Promise<WeatherDay | null> {
-  const json = await getJson("weather/zone", { zone, data_id: String(dataId), from_date: from, to_date: to });
-  const days = ((json.data as { date: string; has_data?: boolean; blocks?: WxBlock[] }[] | undefined) ?? []).filter((d) => d.has_data !== false && d.blocks?.length);
+/** weather/zone (or weather/division for a division) → one day (a week / month is the block-by-block
+ *  average of its days with data; weather/division sends a week / month already averaged as `blocks`). */
+async function loadZoneWeather(zone: ZoneId, dataId: number, from: string, to: string, division?: number | null): Promise<WeatherDay | null> {
+  const json = division
+    ? await getJson("weather/division", { discom: zone, location_id: String(division), data_id: String(dataId), from_date: from, to_date: to })
+    : await getJson("weather/zone", { zone, data_id: String(dataId), from_date: from, to_date: to });
+  const avg = json.blocks as WxBlock[] | undefined;
+  const days = (avg?.length ? [{ date: from, blocks: avg }] : (json.data as { date: string; has_data?: boolean; blocks?: WxBlock[] }[] | undefined) ?? [])
+    .filter((d: { has_data?: boolean; blocks?: WxBlock[] }) => d.has_data !== false && d.blocks?.length);
   if (!days.length) return null;
   const blocks = {} as WeatherBlocks;
   for (const f of WX_FIELDS) {
@@ -149,14 +159,14 @@ export function useZoneDemand(dataId: number, from: string, to: string) {
   return { lines: ready ? state.lines : null, error: ready ? state.error : null, loading: !ready };
 }
 
-/** One zone's weather for a period. */
-export function useZoneWeather(zone: ZoneId | null, dataId: number, from: string, to: string) {
-  const key = zone ? `${zone}:${dataId}:${from}:${to}` : "";
+/** One zone's weather for a period — or one of its divisions' when `division` (location_id) is given. */
+export function useZoneWeather(zone: ZoneId | null, dataId: number, from: string, to: string, division?: number | null) {
+  const key = zone ? `${zone}${division ? "/" + division : ""}:${dataId}:${from}:${to}` : "";
   const [state, setState] = useState<{ key: string; day: WeatherDay | null; error: string | null } | null>(null);
   useEffect(() => {
     if (!zone) return;
     let live = true;
-    cached(wxLoads, key, () => loadZoneWeather(zone, dataId, from, to))
+    cached(wxLoads, key, () => loadZoneWeather(zone, dataId, from, to, division))
       .then((day) => { if (live) setState({ key, day, error: null }); })
       .catch((e) => { if (live) setState({ key, day: null, error: e?.message ?? String(e) }); });
     return () => { live = false; };

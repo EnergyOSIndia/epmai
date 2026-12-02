@@ -148,7 +148,7 @@ export const fetchDayAhead = createAsyncThunk<DayAheadData, { date: string; data
             location_id: "10030",
             forecasted_by: "System",
         });
-        const res = await authFetch(`${BASE_URL}day_ahead?${query.toString()}`, {
+        const res = await authFetch(`${BASE_URL}Demand_forcast?${query.toString()}`, {
             headers: { accept: "*/*" },
         });
 
@@ -235,7 +235,7 @@ async function loadDayAheadRange(
     // Cache-first (IndexedDB, see lib/idbCache.ts): the saved response is used when there is one;
     // `sync` calls the API and saves it if it differs. A 404 (nothing saved) is cached as null.
     const { value: json, changed } = await cachedJson<DayAheadApiResponse | null>(`day-ahead:${query.toString()}`, async () => {
-        const res = await authFetch(`${BASE_URL}day_ahead?${query.toString()}`, {
+        const res = await authFetch(`${BASE_URL}Demand_forcast?${query.toString()}`, {
             headers: { accept: "*/*" },
         });
         if (res.status === 404) return null;
@@ -252,13 +252,13 @@ async function loadDayAheadRange(
 type RangeArgs = { from_date: string; to_date: string; sync?: boolean };
 type RangeOut = { from: string; days: DayAheadData[]; changed: boolean };
 
-// 3b. Week-ahead Thunk (day_ahead API, data_id=102120): the Monday–Sunday week.
+// 3b. Week-ahead Thunk (Demand_forcast API, data_id=102120): the Monday–Sunday week.
 export const fetchWeekDayAhead = createAsyncThunk<RangeOut, RangeArgs>(
     "demand/fetchWeekDayAhead",
     ({ from_date, to_date, sync }) => loadDayAheadRange(102120, from_date, to_date, sync),
 );
 
-// 3c. Month-ahead Thunk (day_ahead API, data_id=102130): one calendar month.
+// 3c. Month-ahead Thunk (Demand_forcast API, data_id=102130): one calendar month.
 export const fetchMonthDayAhead = createAsyncThunk<RangeOut, RangeArgs>(
     "demand/fetchMonthDayAhead",
     ({ from_date, to_date, sync }) => loadDayAheadRange(102130, from_date, to_date, sync),
@@ -271,7 +271,7 @@ export const fetchMonthDayAhead = createAsyncThunk<RangeOut, RangeArgs>(
 export const fetchMeanDemandForecast = createAsyncThunk<MeanDemandData, { data_id: number; from_date: string; to_date: string }>(
     "demand/fetchMeanDemandForecast",
     async ({ data_id, from_date, to_date }) => {
-        // Intra-day (102100): no mean-demand-forecast; the day_ahead API has it (System and Manual).
+        // Intra-day (102100): no mean-demand-forecast; the Demand_forcast API has it (System and Manual).
         if (data_id === 102100) return loadIntradayForecast(from_date, to_date);
         const query = new URLSearchParams({ data_id: String(data_id), location_id: "10030", from_date, to_date });
         const res = await authFetch(`${BASE_URL}mean-demand-forecast?${query.toString()}`, {
@@ -307,7 +307,7 @@ export const fetchMeanDemandForecast = createAsyncThunk<MeanDemandData, { data_i
     },
 );
 
-/** Intra-day (data_id 102100) from day_ahead?data_id=102100&from_date&to_date&location_id&forecasted_by,
+/** Intra-day (data_id 102100) from Demand_forcast?data_id=102100&from_date&to_date&location_id&forecasted_by,
  *  as a MeanDemandData (one line each for System and Manual). Actual / MAPE / Roastering / UDM come
  *  only up to the API's `actuals_till_block` (the current block today), so those arrays can be
  *  shorter than 96. The API answers 200 with status "error" (forecast_not_found) when nothing is saved. */
@@ -316,7 +316,7 @@ async function loadIntradayForecast(from_date: string, to_date: string): Promise
     type Day = DayAheadApiResponse["days"][number] & { actuals_till_block?: number };
     const get = async (by: "System" | "Manual"): Promise<Day | null> => {
         const query = new URLSearchParams({ data_id: "102100", from_date, to_date, location_id: "10030", forecasted_by: by });
-        const res = await authFetch(`${BASE_URL}day_ahead?${query.toString()}`, { headers: { accept: "*/*" } });
+        const res = await authFetch(`${BASE_URL}Demand_forcast?${query.toString()}`, { headers: { accept: "*/*" } });
         if (res.status === 404) return null;
         if (!res.ok) throw new Error(`Failed to fetch intra-day forecast: ${res.statusText}`);
         const json = (await res.json()) as DayAheadApiResponse & { status?: string };

@@ -11,7 +11,7 @@ import { DemandPeriodForecast } from "@/components/dayahead/DemandPeriodForecast
 
 /** Demand · Week ahead — Planning-horizon view. Same grid as Supply's week ahead: Mon Tue Wed /
  *  Thu Fri Remarks (Mon–Fri average) / Sat Sun Remarks (Sat–Sun average), each card the Day-ahead
- *  forecast chart (Actual, UDM, System Forecast, Roastering, MAPE) from the day_ahead API with
+ *  forecast chart (Actual, UDM, System Forecast, Roastering, MAPE) from the Demand_forcast API with
  *  data_id 102120, cached in IndexedDB (Sync DB re-checks the API). Weeks run back freely and forward up to next week; the week lives in the URL
  *  (?week=2026-10-26). */
 function DemandWeekAheadGrid() {
