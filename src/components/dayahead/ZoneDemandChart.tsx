@@ -5,14 +5,14 @@ import { BLOCKS, blockTime } from "@/lib/dayahead";
 import { cn } from "@/lib/utils";
 import { ZONES, type ZoneId, type ZoneLine } from "@/lib/zoneDemand";
 
-/** Zone colours: EZ blue, WZ gold, CZ green (themed chart tokens, light / dark). */
+/** Zone colours: ED blue, WD gold, CD green (themed chart tokens, light / dark). */
 export const ZONE_COLOR: Record<ZoneId, string> = { east: cv("--c-isgs"), west: cv("--c-solar"), central: cv("--pos") };
 
 type Zone = (typeof ZONES)[number];
 type Row = { b: number; t: string } & Record<string, number | string | undefined>;
 type View = "stacked" | "load";
 
-/** Zone-wise demand forecast: EZ, WZ and CZ on one 96-block chart — the forecast only (dotted, as
+/** Zone-wise demand forecast: ED, WD and CD on one 96-block chart — the forecast only (dotted, as
  *  the Demand Forecast draws its forecast). Two views:
  *   · Stacked — areas stacked like Supply by Category: the lowest zone (by average) at the bottom,
  *     then the middle one, the highest on top; the stack's top is the three zones' total.

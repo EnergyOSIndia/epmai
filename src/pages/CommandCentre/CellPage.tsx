@@ -5,6 +5,7 @@ import { G, statusText } from "@/data/model";
 import { SUBS, det } from "@/data/insights";
 import { Chart, Legend } from "@/components/chart/Chart";
 import { DemandTuneupPanel } from "@/components/DemandTuneupPanel";
+import { TradingDeskPanel } from "@/components/trading/TradingDeskPanel";
 import { BlockView, VizView } from "@/components/blocks";
 import { Kpis } from "@/components/Kpis";
 import { PageHead, Section } from "@/components/layout";
@@ -72,6 +73,10 @@ export function CellPage() {
   // Market Intelligence Overview at Intra-day / Day / Week / Month ahead: only one market chart (market
   // and exchange picked above it) filling the window: today, or the current week's / month's average day.
   if (mod === "mi" && !activeSub && isMiTf(tf)) return <MarketOverviewChart key={tf} tf={tf} />;
+
+  // Optimization & Scheduling → Intra-day → Exchange: the exchange trading desk (RTM / DAM / GDAM /
+  // HPDAM), full window. UI with sample data until its APIs are connected.
+  if (mod === "opt" && tab === "exchange" && tf === "id") return <TradingDeskPanel />;
 
   // Demand Tune up fills the page on its own (no section header or footer links).
   if (isTuneupPanel) return <DemandTuneupPanel key={tf} tf={tf} />;

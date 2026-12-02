@@ -16,7 +16,7 @@ import { cityOf, useWeather } from "@/lib/dayahead";
 import { WeatherCard } from "@/components/dayahead/WeatherCard";
 import { ForecastDateControl } from "@/components/dayahead/ForecastDateControl";
 import { KpiCard } from "@/components/dayahead/KpiCard";
-import { ZONES, useDivisions, type ZoneId } from "@/lib/zoneDemand";
+import { ZONES, discomName, useDivisions, type ZoneId } from "@/lib/zoneDemand";
 import { MonthNavigator } from "@/components/weeksupply/MonthNavigator";
 import { WeekNavigator } from "@/components/weeksupply/WeekNavigator";
 import { getWeekRange, isoOf, monthStart, parseIso } from "@/components/weeksupply/weekSupplyData";
@@ -41,9 +41,9 @@ import {
 // panel's horizon (`H`, set from the Command centre horizon each render) — so these take the
 // picked date and send its period.
 let H: TuneupHorizon = "day_ahead";
-/** MP's discoms (its zones) as tune up location ids, and their labels ("Central Discom (CZ)"). */
+/** MP's discoms (its zones) as tune up location ids, and their labels ("Central Discom (CD)"). */
 const DISCOM_ID: Record<ZoneId, number> = { east: 1003010, central: 1003011, west: 1003012 };
-const discomLabel = (z: ZoneId) => { const x = ZONES.find((y) => y.id === z)!; return `${x.name.replace(/ zone$/i, "")} Discom (${x.code})`; };
+const discomLabel = (z: ZoneId) => discomName(z);
 const periodOf = (date: string): TuneupPeriod => tuneupPeriod(date, H);
 const scopeOf = (location_id: number, date: string) => ({ location_id, date: periodOf(date).from_date, horizon: H });
 type Dated<T> = Omit<T, keyof TuneupPeriod> & { date: string };

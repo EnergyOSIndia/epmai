@@ -38,6 +38,7 @@ const MOD_FROM = new Map<string, ModId>([...MOD_TO].map(([id, slug]) => [slug, i
 const EXTRA_TABS: Partial<Record<ModId, { id: string; n: string }[]>> = {
   supply: [{ id: "bifurcation", n: "Supply Bifurcation" }],
   mi: [{ id: "marketdetail", n: "Market Detail" }],
+  opt: [{ id: "exchange", n: "Exchange" }],
 };
 const TAB_TO = new Map<ModId, Map<string, string>>();
 const TAB_FROM = new Map<ModId, Map<string, string>>();
