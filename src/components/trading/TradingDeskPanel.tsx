@@ -3,8 +3,8 @@
 // GDAM, HPDAM) and exchange (IEX, PXIL, HPX).
 //
 // RTM → Scheduling reads the RTM scheduler (GET /optimization/rtm-schedule) and "Run Scheduling" runs it.
-// Every other view and market still uses `sampleDay` (deterministic per market / exchange / date), and their
-// action buttons only show a notice until their APIs are ready.
+// Only API data is shown: anything without an API yet (the other markets and views, RLDC revision, IDF
+// switch, bids, trades) shows "-", and those action buttons only show a notice until their APIs are ready.
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Download, Menu, RotateCw, Send } from "lucide-react";
@@ -14,6 +14,7 @@ import { BLOCKS, blockTime as startTime } from "@/lib/blocks";
 import { todayIso } from "@/lib/dayahead";
 import { cn } from "@/lib/utils";
 import { fetchRtmDesk, runRtmSchedule, type RtmDesk } from "@/data/optimizationApi";
+import { RtmSingleBidView } from "./RtmSingleBidView";
 
 // ── Markets, exchanges, views ──────────────────────────────────────────────────────────────────
 type MarketId = "dam" | "rtm" | "gdam" | "hpdam";
@@ -42,46 +43,27 @@ const VIEWS: { id: ViewId; n: string }[] = [
 const groupSize = (m: MarketId) => (m === "rtm" ? 2 : 4);
 const groupName = (m: MarketId) => (m === "rtm" ? "Session" : "Hour");
 
-// ── Sample data ────────────────────────────────────────────────────────────────────────────────
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
-const r1 = (v: number) => Math.round(v * 10) / 10;
-
-type SourceRow = { n: string; v: number[] };
+// ── Day data (API only) ────────────────────────────────────────────────────────────────────────
+/** A block value; null where there is no API data (shown as "-"). */
+type V = number | null;
+type SourceRow = { n: string; v: V[] };
 type Day = {
-  forecast: number[]; supply: number[]; gap: number[]; acp: number[]; bid: number[]; traded: number[];
-  sources: SourceRow[]; price: number[];
+  forecast: V[]; supply: V[]; gap: V[]; acp: V[]; bid: V[]; traded: V[];
+  sources: SourceRow[]; price: V[];
 };
-const SOURCE_NAMES = ["ISGS", "State thermal", "IPP", "Hydro", "Solar", "Wind", "Banking", "Bilateral", "Must-run", "Reserve"];
-const PRICE_BASE: Record<MarketId, number> = { dam: 4200, rtm: 3900, gdam: 4700, hpdam: 9200 };
-
-function sampleDay(market: MarketId, exchange: Exchange, date: string): Day {
-  const rnd = rng(hash(`${market}|${exchange}|${date}`));
-  const forecast: number[] = [], supply: number[] = [], gap: number[] = [], acp: number[] = [], bid: number[] = [], traded: number[] = [], price: number[] = [];
-  for (let i = 0; i < BLOCKS; i++) {
-    const h = i / 4;
-    const f = 470 + 55 * Math.sin(((h - 7) / 24) * 2 * Math.PI) + 25 * Math.sin(((h - 17) / 12) * 2 * Math.PI) + (rnd() - 0.5) * 8;
-    const g = 35 * Math.sin(((h - 3) / 24) * 2 * Math.PI) + 25 * Math.sin(((h - 13) / 8) * 2 * Math.PI) + (rnd() - 0.5) * 14;
-    forecast.push(r1(f)); gap.push(r1(g)); supply.push(r1(f + g));
-    const p = PRICE_BASE[market] * (1 + 0.45 * Math.sin(((h - 13) / 24) * 2 * Math.PI) + (rnd() - 0.5) * 0.25);
-    acp.push(Math.round(Math.max(1500, Math.min(market === "hpdam" ? 20000 : 10000, p))));
-    const b = Math.round(-g * (0.8 + rnd() * 0.2));
-    bid.push(b); traded.push(Math.round(b * (0.7 + rnd() * 0.3)));
-    price.push(market === "hpdam" ? 12000 : 40);
-  }
-  const sources = SOURCE_NAMES.map((n, k) => ({ n, v: forecast.map((f, i) => r1(Math.max(0, (f / SOURCE_NAMES.length) * (0.5 + ((k * 37 + i) % 11) / 10) + (rnd() - 0.5) * 6))) }));
-  return { forecast, supply, gap, acp, bid, traded, sources, price };
-}
+const nulls = (): V[] => new Array<V>(BLOCKS).fill(null);
+/** No API for this market / view yet: every value "-". */
+const emptyDay = (): Day => ({ forecast: nulls(), supply: nulls(), gap: nulls(), acp: nulls(), bid: nulls(), traded: nulls(), sources: [], price: nulls() });
+const NA = "-";
+const f1 = (v: V | undefined) => (v == null ? NA : v.toFixed(1));
+const fInr = (v: V | undefined) => (v == null ? NA : v.toLocaleString("en-IN", { maximumFractionDigits: 2 }));
 
 /** The RTM desk as a Day: the chart's gap is the final gap (scheduled supply − forecast). */
 function deskDay(d: RtmDesk): Day {
-  const zero = d.demand.map(() => 0);
+  // Bids, trades and bid prices have no API yet: "-".
   return {
-    forecast: d.demand, supply: d.supply, gap: d.final_gap, acp: d.price_rs_mwh, bid: zero, traded: zero,
-    sources: d.categories.map((c) => ({ n: c.category, v: c.mw })), price: zero,
+    forecast: d.demand, supply: d.supply, gap: d.final_gap, acp: d.price_rs_mwh, bid: nulls(), traded: nulls(),
+    sources: d.categories.map((c) => ({ n: c.category, v: c.mw })), price: nulls(),
   };
 }
 
@@ -136,11 +118,6 @@ function Panel({ title, sub, action, children, className }: { title: string; sub
   );
 }
 
-function StatusChip({ s }: { s: string }) {
-  const tone = /reject|fail|lapse|withdraw|cancel/i.test(s) ? "var(--neg-soft)" : /approv|submit|clear|success/i.test(s) ? "var(--pos-soft)" : /pend/i.test(s) ? "var(--warn-soft)" : "var(--info-soft)";
-  return <span className="inline-block rounded-full px-2 py-0.5 text-[10.5px] font-semibold" style={{ background: tone }}>{s}</span>;
-}
-
 function EmptyRow({ cols, text }: { cols: number; text: string }) {
   return <tr><td colSpan={cols} className="px-2 py-6 text-center text-[12px] text-muted-foreground">{text}</td></tr>;
 }
@@ -159,11 +136,11 @@ function SimpleTable({ head, rows, empty }: { head: string[]; rows: ReactNode[][
 }
 
 // ── Gap chart: surplus / deficit bars (left axis) with forecast and supply lines (right axis) ──
-function GapChart({ day, from, to, bids }: { day: Day; from: number; to: number; bids?: number[] }) {
+function GapChart({ day, from, to, bids }: { day: Day; from: number; to: number; bids?: V[] }) {
   const data = useMemo(() => {
     const out = [];
     for (let i = from; i < to; i++) {
-      out.push({ b: String(i + 1), t: blockTime(i), gap: day.gap[i], forecast: day.forecast[i], supply: day.supply[i], bid: bids ? Math.abs(bids[i]) : undefined });
+      out.push({ b: String(i + 1), t: blockTime(i), gap: day.gap[i], forecast: day.forecast[i], supply: day.supply[i], bid: bids && bids[i] != null ? Math.abs(bids[i]!) : null });
     }
     return out;
   }, [day, from, to, bids]);
@@ -178,9 +155,9 @@ function GapChart({ day, from, to, bids }: { day: Day; from: number; to: number;
         <Tooltip
           contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 }}
           labelFormatter={(_, p) => (p?.[0] ? `Block ${p[0].payload.b} · ${p[0].payload.t}` : "")}
-          formatter={(v, n) => [`${Number(v).toFixed(1)} MW`, n === "gap" ? "Gap" : n === "bid" ? "Bid qty" : n === "forecast" ? "Forecast" : "Supply"]} />
+          formatter={(v, n) => [v == null ? NA : `${Number(v).toFixed(1)} MW`, n === "gap" ? "Gap" : n === "bid" ? "Bid qty" : n === "forecast" ? "Forecast" : "Supply"]} />
         <Bar yAxisId="gap" dataKey="gap" radius={[3, 3, 0, 0]} maxBarSize={36}>
-          {data.map((d) => <Cell key={d.b} fill={d.gap >= 0 ? "var(--pos-soft)" : "var(--neg-soft)"} stroke={d.gap >= 0 ? cv("--pos") : cv("--neg")} />)}
+          {data.map((d) => <Cell key={d.b} fill={(d.gap ?? 0) >= 0 ? "var(--pos-soft)" : "var(--neg-soft)"} stroke={(d.gap ?? 0) >= 0 ? cv("--pos") : cv("--neg")} />)}
         </Bar>
         {bids && <Bar yAxisId="gap" dataKey="bid" fill={cv("--c-ipp")} fillOpacity={0.55} radius={[3, 3, 0, 0]} maxBarSize={36} />}
         <Line yAxisId="mw" dataKey="forecast" stroke={cv("--c-hydro")} strokeDasharray="5 4" dot={false} strokeWidth={1.6} />
@@ -205,14 +182,17 @@ function ChartLegend({ items }: { items: { n: string; c: string; kind: "bar" | "
 }
 
 // ── Block window: which groups (sessions / hours) the session table and chart show ─────────────
-/** `lead`: how many sessions / hours before the current one a live day's window opens at. */
-function useWindow(market: MarketId, nowB: number, span: number, live = true, lead = 1) {
+/** `lead`: how many sessions / hours before the current one a live day's window opens at.
+ *  `step`: how many sessions / hours ‹ › move (default: a whole window).
+ *  `min`: the earliest start (below 0 when the first columns sit under a side panel, so the chart can
+ *  still reach Session 1 / block 1); another day opens there. */
+function useWindow(market: MarketId, nowB: number, span: number, live = true, lead = 1, step = span, min = 0) {
   const g = groupSize(market), groups = BLOCKS / g;
   const nowG = Math.floor(nowB / g);
   // Today opens at the current session / hour; another day at the start of the day.
-  const [start, setStart] = useState(() => (live ? Math.max(0, Math.min(groups - span, nowG - lead)) : 0));
-  const s = Math.max(0, Math.min(groups - span, start));
-  return { g, groups, nowG, start: s, end: s + span, prev: () => setStart(Math.max(0, s - span)), next: () => setStart(Math.min(groups - span, s + span)) };
+  const [start, setStart] = useState(() => (live ? Math.max(min, Math.min(groups - span, nowG - lead)) : min));
+  const s = Math.max(min, Math.min(groups - span, start));
+  return { g, groups, nowG, min, start: s, end: s + span, prev: () => setStart(Math.max(min, s - step)), next: () => setStart(Math.min(groups - span, s + step)) };
 }
 
 function GroupHeader({ market, win, nowB, live }: { market: MarketId; win: ReturnType<typeof useWindow>; nowB: number; live: boolean }) {
@@ -248,31 +228,17 @@ type ViewProps = { market: MarketId; exchange: Exchange; date: string; day: Day;
 type SchedProps = ViewProps & { desk?: RtmDesk; onRun?: () => void };
 
 // The RTM Scheduling page's layout: a left column (RLDC revision, IDF forecast switch, actions), the
-// gap chart beside it, then the schedule table across the full width — ~38 unlabeled rows as on the
-// exchange desk (hover a row for its name), the forecast-price row highlighted.
-const SCHED_EXTRA = Array.from({ length: 23 }, (_, k) => `Contract ${k + 1} (MW)`);
-
-function schedRows(day: Day, seed: string) {
-  const rnd = rng(hash(seed + "|sched"));
-  // Contract rows: steady values that step now and then, as in the exchange's table.
-  const extra = SCHED_EXTRA.map((n) => {
-    const zero = rnd() < 0.3;
-    let v = zero ? 0 : r1(rnd() * 60);
-    const out: number[] = [];
-    for (let i = 0; i < BLOCKS; i++) { if (!zero && rnd() < 0.04) v = r1(Math.max(0, v + (rnd() - 0.5) * 20)); out.push(v); }
-    return { n, v: out };
-  });
-  const rows: { n: string; v: number[]; hi?: boolean; plain?: boolean }[] = [
-    { n: "Gap (MW)", v: day.gap, plain: true },
-    { n: "Final gap (MW)", v: day.gap.map((x) => r1(x * 0.98)), plain: true },
-    { n: "Forecast price (₹/MWh)", v: day.acp, hi: true },
-    { n: "Total supply (MW)", v: day.supply, plain: true },
-    { n: "Forecast (MW)", v: day.forecast, plain: true },
-    ...day.sources.map((x) => ({ n: x.n + " (MW)", v: x.v })),
-    ...extra,
-  ];
-  return rows;
-}
+// gap chart beside it, then the schedule table across the full width (hover a row for its name), the
+// forecast-price row highlighted.
+type SchedRow = { n: string; v: V[]; hi?: boolean; plain?: boolean };
+/** No scheduler API for this market: the rows' names only, every value "-". */
+const emptyRows = (): SchedRow[] => [
+  { n: "Gap (MW)", v: nulls(), plain: true },
+  { n: "Final gap (MW)", v: nulls(), plain: true },
+  { n: "Forecast price (₹/MWh)", v: nulls(), hi: true },
+  { n: "Total supply (MW)", v: nulls(), plain: true },
+  { n: "Forecast (MW)", v: nulls(), plain: true },
+];
 
 /** Rows from the RTM scheduler: gaps, price, totals, then each category and each plant (scheduled MW). */
 function deskRows(d: RtmDesk) {
@@ -284,19 +250,22 @@ function deskRows(d: RtmDesk) {
     { n: "Forecast (MW)", v: d.demand, plain: true },
     ...d.categories.map((c) => ({ n: `${c.category} (MW)`, v: c.mw })),
     ...d.plants.map((p) => ({ n: `${p.plant} (MW)`, v: p.mw })),
-  ] as { n: string; v: number[]; hi?: boolean; plain?: boolean }[];
+  ] as SchedRow[];
 }
 
-function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk, onRun }: SchedProps) {
+function SchedulingView({ market, exchange, day, nowB, live, notify, desk, onRun }: SchedProps) {
   const g = groupSize(market), span = 20 / g; // 20 blocks: 10 RTM sessions or 5 hours
   // The left panel covers the first PANEL_COLS block columns and the chart the rest. Today opens so
   // the chart starts at the current session / hour (the table shows the ones before it under the
   // panel); another day opens at Session 1 / Hour 1. ‹ › move on through the day.
   const PANEL_COLS = 4;
-  const win = useWindow(market, nowB, span, live, PANEL_COLS / g);
+  // ‹ › move one session / hour at a time (31–38 → 32–39). The window may start before Session 1
+  // (its first columns are under the left panel) so the chart can begin at block 1.
+  const win = useWindow(market, nowB, span, live, PANEL_COLS / g, 1, -PANEL_COLS / g);
   const from = win.start * g, to = win.end * g;
-  const [idf, setIdf] = useState<"Auto" | "Manual">("Manual");
-  const rows = useMemo(() => (desk ? deskRows(desk) : schedRows(day, `${market}|${exchange}|${date}`)), [desk, day, market, exchange, date]);
+  // IDF forecast switch: no API yet, so nothing is picked and "Active in system" is "-".
+  const [idf, setIdf] = useState<"Auto" | "Manual" | null>(null);
+  const rows = useMemo(() => (desk ? deskRows(desk) : emptyRows()), [desk]);
   const data = useMemo(() => Array.from({ length: to - from }, (_, k) => {
     const i = from + k;
     return { b: String(i + 1), t: blockTime(i), gap: day.gap[i], forecast: day.forecast[i], supply: day.supply[i] };
@@ -323,8 +292,9 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk,
           {/* Left panel */}
           <div className="flex min-w-0 flex-col gap-2.5 pr-3">
             <div className={dark} style={darkStyle}>
-              <div>RLDC Revision No: <b>113</b></div>
-              <div className="mt-1.5">Published Time: <span className="num">{date}T16:03:01</span></div>
+              {/* No API for the RLDC revision yet */}
+              <div>RLDC Revision No: <b>{NA}</b></div>
+              <div className="mt-1.5">Published Time: <span className="num">{NA}</span></div>
             </div>
             <div className={cn(dark, "text-center")} style={darkStyle}>
               <div className="font-semibold">IDF Forecast Switch</div>
@@ -335,7 +305,7 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk,
                     style={idf === m ? { background: cv("--demand") } : undefined}>{m}</button>
                 ))}
               </div>
-              <div className="mt-1.5 text-right text-[11px]">Active in system: <b>{idf}</b></div>
+              <div className="mt-1.5 text-right text-[11px]">Active in system: <b>{NA}</b></div>
             </div>
             {action("Download Report", cv("--pos"))}
             {action("Run with Exchange", cv("--c-ipp"))}
@@ -347,7 +317,7 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk,
           {/* Gap chart: the last 16 blocks of the window, each bar over its table column */}
           <div className="flex min-w-0 flex-col">
             <div className="flex items-center justify-between">
-              <button type="button" aria-label="Earlier" onClick={win.prev} disabled={win.start === 0} className="grid h-8 w-8 place-items-center rounded-md hover:bg-accent disabled:opacity-30"><ChevronLeft className="h-5 w-5" /></button>
+              <button type="button" aria-label="Earlier" onClick={win.prev} disabled={win.start <= win.min} className="grid h-8 w-8 place-items-center rounded-md hover:bg-accent disabled:opacity-30"><ChevronLeft className="h-5 w-5" /></button>
               <ChartLegend items={[{ n: "Forecast", c: cv("--c-hydro"), kind: "dash" }, { n: "Total Supply", c: cv("--c-isgs"), kind: "line" }, { n: "Surplus", c: cv("--pos"), kind: "bar" }, { n: "Deficit", c: cv("--neg"), kind: "bar" }]} />
               <div className="flex items-center">
                 <button type="button" aria-label="Later" onClick={win.next} disabled={win.end >= win.groups} className="grid h-8 w-8 place-items-center rounded-md hover:bg-accent disabled:opacity-30"><ChevronRight className="h-5 w-5" /></button>
@@ -362,13 +332,35 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk,
                   <YAxis yAxisId="gap" width={AXW} tick={AX} tickLine={false} axisLine={false} label={{ value: "Gap (MW)", angle: -90, position: "insideLeft", style: { ...AX, textAnchor: "middle" } }} />
                   <YAxis yAxisId="mw" width={AXW} orientation="right" tick={AX} tickLine={false} axisLine={false} domain={["dataMin - 20", "dataMax + 20"]} tickFormatter={(v: number) => String(Math.round(v))}
                     label={{ value: "Demand (MW)", angle: 90, position: "insideRight", style: { ...AX, textAnchor: "middle" } }} />
-                  <Tooltip contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 }}
-                    labelFormatter={(_, p) => (p?.[0] ? `Block ${p[0].payload.b} · ${p[0].payload.t}` : "")}
-                    formatter={(v, n) => [`${Number(v).toFixed(1)} MW`, n === "gap" ? "Gap" : n === "forecast" ? "Forecast" : "Total supply"]} />
+                  {/* Block, forecast, total supply, then the gap as Surplus (gap > 0, else 0) and Deficit (gap < 0, else 0) */}
+                  <Tooltip content={({ active, payload }) => {
+                    const d = active ? (payload?.[0]?.payload as (typeof data)[number] | undefined) : undefined;
+                    if (!d) return null;
+                    const [a, b] = d.t.split("-");
+                    const num = (v: V | undefined) => (v == null ? NA : v.toFixed(2));
+                    const gap = d.gap;
+                    const items: [string, string, string][] = [
+                      ["Forecast", cv("--c-hydro"), num(d.forecast)],
+                      ["Total Supply", cv("--c-isgs"), num(d.supply)],
+                      ["Surplus", cv("--pos"), gap == null ? NA : (gap > 0 ? gap : 0).toFixed(2)],
+                      ["Deficit", cv("--neg"), gap == null ? NA : (gap < 0 ? gap : 0).toFixed(2)],
+                    ];
+                    return (
+                      <div className="rounded-lg border bg-card px-3 py-2 text-[12px] shadow-md">
+                        <div className="mb-1 font-semibold">Block {d.b} ({a} to {b})</div>
+                        {items.map(([n, c, v]) => (
+                          <div key={n} className="flex items-center gap-1.5">
+                            <i className="inline-block h-2 w-2 rounded-full" style={{ background: c }} />
+                            <span>{n}:</span><b className="num">{v}</b>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  }} />
                   <ReferenceLine yAxisId="gap" y={0} stroke={cv("--neg")} strokeWidth={1.5} />
                   {/* minPointSize: a block with a gap near 0 still gets a visible bar */}
                   <Bar yAxisId="gap" dataKey="gap" isAnimationActive={false} minPointSize={3}>
-                    {data.slice(PANEL_COLS).map((d) => <Cell key={d.b} fill={d.gap >= 0 ? "var(--pos-soft)" : "var(--neg-soft)"} stroke={d.gap >= 0 ? cv("--pos") : cv("--neg")} strokeOpacity={0.6} />)}
+                    {data.slice(PANEL_COLS).map((d) => <Cell key={d.b} fill={(d.gap ?? 0) >= 0 ? "var(--pos-soft)" : "var(--neg-soft)"} stroke={(d.gap ?? 0) >= 0 ? cv("--pos") : cv("--neg")} strokeOpacity={0.6} />)}
                   </Bar>
                   <Line yAxisId="mw" dataKey="forecast" stroke={cv("--c-hydro")} strokeDasharray="5 4" dot={false} strokeWidth={1.4} isAnimationActive={false} />
                   <Line yAxisId="mw" dataKey="supply" stroke={cv("--c-isgs")} dot={false} strokeWidth={1.6} isAnimationActive={false} />
@@ -382,6 +374,13 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk,
           </div>
         </div>
 
+        {/* RTM · IEX with the scheduler's data: the exchange desk's table — Category / PX price / Plant name
+            under the left panel, then the chart's 16 blocks, each column under its bar. */}
+        {desk && exchange === "IEX" ? (
+          <div className="mt-3" style={{ marginRight: AXW }}>
+            <PtcTable desk={desk} market={market} from={from + PANEL_COLS} to={to} nowB={nowB} live={live} />
+          </div>
+        ) : (<>
         {/* Schedule table: full width (less the right axis), 20 equal block columns */}
         <div className="mt-3" style={{ marginRight: AXW }}>
           <table className="w-full table-fixed border-collapse">
@@ -389,12 +388,13 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk,
               <tr>
                 {Array.from({ length: win.end - win.start }, (_, k) => {
                   const s = win.start + k, cur = live && s === win.nowG;
-                  return <th key={s} colSpan={g} className={head} style={cur ? { background: "var(--info-soft)", color: cv("--c-isgs") } : undefined}>{groupName(market)} {s + 1}</th>;
+                  return <th key={s} colSpan={g} className={head} style={cur ? { background: "var(--info-soft)", color: cv("--c-isgs") } : undefined}>{s < 0 ? "" : `${groupName(market)} ${s + 1}`}</th>;
                 })}
               </tr>
               <tr>
                 {Array.from({ length: to - from }, (_, k) => {
                   const i = from + k, past = live && i < nowB;
+                  if (i < 0) return <th key={i} className={head} />;
                   const [a, b] = blockTime(i).split("-");
                   return (
                     <th key={i} className={cn(head, "font-medium")} style={isNow(i) ? { background: "var(--pos-soft)", color: "hsl(var(--foreground))" } : undefined}>
@@ -408,9 +408,9 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk,
             <tbody>
               {rows.map((r) => (
                 <tr key={r.n} title={r.n} className={r.hi ? "font-medium text-white" : "hover:bg-accent/40"} style={r.hi ? { background: cv("--c-isgs") } : undefined}>
-                  {r.v.slice(from, to).map((v, k) => (
-                    <td key={k} className={cn("num border-b px-1 py-2 text-center text-[11.5px]", !r.hi && !r.plain && v !== 0 && "text-[color:var(--ch-pos)]", isNow(from + k) && !r.hi && "bg-[color:var(--pos-soft)]")}>
-                      {r.hi ? Math.round(v) : v === 0 ? 0 : v.toFixed(1)}
+                  {Array.from({ length: to - from }, (_, k) => (from + k < 0 ? undefined : r.v[from + k])).map((v, k) => (
+                    <td key={k} className={cn("num border-b px-1 py-2 text-center text-[11.5px]", !r.hi && !r.plain && v != null && v !== 0 && "text-[color:var(--ch-pos)]", isNow(from + k) && !r.hi && "bg-[color:var(--pos-soft)]")}>
+                      {v == null ? NA : r.hi ? Math.round(v) : v === 0 ? 0 : v.toFixed(1)}
                     </td>
                   ))}
                 </tr>
@@ -418,8 +418,83 @@ function SchedulingView({ market, exchange, date, day, nowB, live, notify, desk,
             </tbody>
           </table>
         </div>
+        </>)}
       </div>
     </div>
+  );
+}
+
+/** The RTM Scheduling table as on the exchange desk, from GET /optimization/rtm-schedule:
+ *  Remaining Volume = gap (before scheduling), Updated Volume = final_gap (after), RTM forecasted price,
+ *  updated total supply, demand forecast, then one row per plant (category, PX price = its rate,
+ *  scheduled MW). Anything the API has no value for shows "-". 20 equal units wide: the three label
+ *  columns take 4 (under the left panel), each block 1 (under its chart bar). */
+function PtcTable({ desk, market, from, to, nowB, live }: { desk: RtmDesk; market: MarketId; from: number; to: number; nowB: number; live: boolean }) {
+  const g = groupSize(market), n = to - from;
+  const unit = 100 / (n + 4);
+  const darkStyle = { background: "var(--sidebar)", color: "var(--sidebar-fg)" };
+  const head = "border border-white/10 px-1 py-1.5 text-center text-[11px] font-semibold";
+  const label = "border border-white/10 px-2 py-2 text-center text-[11.5px] font-medium";
+  const cell = "num border px-1 py-2 text-center text-[11.5px]";
+  const isNow = (i: number) => live && i === nowB;
+  const fmt = (v: number | null | undefined, round = false) => (v == null ? NA : round ? Math.round(v) : v === 0 ? 0 : v.toFixed(1));
+  const blocks = Array.from({ length: n }, (_, k) => from + k);
+  const sessions = Array.from({ length: n / g }, (_, k) => Math.floor(from / g) + k);
+  const summary: { n: string; v: (number | null)[]; hi?: boolean }[] = [
+    { n: "Remaining Volume →", v: desk.gap },
+    { n: "Updated Volume →", v: desk.final_gap },
+    { n: "RTM Forecasted Price (Rs/MWh) →", v: desk.price_rs_mwh, hi: true },
+    { n: "Updated Total Supply →", v: desk.supply },
+    { n: "Demand Forecast →", v: desk.demand },
+  ];
+  return (
+    <table className="w-full table-fixed border-collapse">
+      <colgroup>
+        <col style={{ width: `${unit}%` }} /><col style={{ width: `${unit}%` }} /><col style={{ width: `${2 * unit}%` }} />
+        {blocks.map((i) => <col key={i} style={{ width: `${unit}%` }} />)}
+      </colgroup>
+      <thead style={darkStyle}>
+        <tr>
+          <th colSpan={3} className={head}>Sessions</th>
+          {sessions.map((s) => {
+            const cur = live && s === Math.floor(nowB / g);
+            return <th key={s} colSpan={g} className={head} style={cur ? { background: "var(--info-soft)", color: cv("--c-isgs") } : undefined}>{groupName(market)} {s + 1}</th>;
+          })}
+        </tr>
+        <tr>
+          <th className={head}>Category</th>
+          <th className={head}>PX Price (Rs/MWh)</th>
+          <th className={head}>Plant Name</th>
+          {blocks.map((i) => {
+            const [a, b] = blockTime(i).split("-");
+            return (
+              <th key={i} className={head} style={isNow(i) ? { background: "var(--pos-soft)", color: "hsl(var(--foreground))" } : undefined}>
+                <div className="num">{a}</div><div className="font-normal">to</div><div className="num">{b}</div>
+              </th>
+            );
+          })}
+        </tr>
+      </thead>
+      <tbody>
+        {summary.map((r) => (
+          <tr key={r.n} className={r.hi ? "font-medium text-white" : undefined} style={r.hi ? { background: cv("--c-isgs") } : undefined}>
+            <td colSpan={3} className={label} style={r.hi ? undefined : darkStyle}>{r.n}</td>
+            {blocks.map((i) => <td key={i} className={cn(cell, !r.hi && isNow(i) && "bg-[color:var(--pos-soft)]")}>{fmt(r.v[i], r.hi)}</td>)}
+          </tr>
+        ))}
+        {desk.plants.map((pl, k) => (
+          <tr key={`${k}-${pl.plant}`} className="hover:bg-accent/40">
+            <td className={cn(cell, "font-sans")}>{pl.category || NA}</td>
+            <td className={cell}>{pl.rate_rs_mwh == null ? NA : Math.round(pl.rate_rs_mwh)}</td>
+            <td className="border px-2 py-2 text-center text-[11.5px]">{pl.plant || NA}</td>
+            {blocks.map((i) => {
+              const v = pl.mw[i];
+              return <td key={i} className={cn(cell, v != null && v !== 0 && "text-[color:var(--ch-pos)]", isNow(i) && "bg-[color:var(--pos-soft)]")}>{fmt(v)}</td>;
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -431,21 +506,17 @@ function SingleBidView({ market, day, nowB, live, notify, approval }: ViewProps 
   const [qty, setQty] = useState<Record<number, number>>({});
   const [sel, setSel] = useState<Record<number, boolean>>({});
   const [side, setSide] = useState<"Sell" | "Buy">("Sell");
-  const q = (i: number) => qty[i] ?? (open(i) ? Math.max(0, Math.round(Math.abs(day.gap[i]))) : 0);
-  const bids = useMemo(() => day.gap.map((_, i) => (sel[i] ?? open(i) ? q(i) : 0)), [day, qty, sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Quantities are only what the user types (no bid API yet); the API's gap suggests one where it has it.
+  const q = (i: number): V => qty[i] ?? (open(i) && day.gap[i] != null ? Math.max(0, Math.round(Math.abs(day.gap[i]!))) : null);
+  const bids = useMemo(() => day.gap.map((_, i) => (sel[i] ?? open(i) ? q(i) : null)), [day, qty, sel]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows: { n: string; v: (i: number) => ReactNode }[] = [
-    { n: "Single bid qty (MW)", v: (i) => bids[i].toFixed(1) },
-    { n: "Block bid qty (MW)", v: () => 0 },
-    { n: "Reserved (MW)", v: () => 0 },
-    { n: "Forecast (MW)", v: (i) => Math.round(day.forecast[i]) },
-    { n: "Expected ACP (₹/MWh)", v: (i) => day.acp[i].toLocaleString("en-IN") },
-    ...day.sources.slice(0, 6).map((s) => ({ n: s.n + " (MW)", v: (i: number) => s.v[i].toFixed(1) })),
+    { n: "Single bid qty (MW)", v: (i) => f1(bids[i]) },
+    { n: "Block bid qty (MW)", v: () => NA },
+    { n: "Reserved (MW)", v: () => NA },
+    { n: "Forecast (MW)", v: (i) => (day.forecast[i] == null ? NA : Math.round(day.forecast[i]!)) },
+    { n: "Expected ACP (₹/MWh)", v: (i) => fInr(day.acp[i]) },
+    ...day.sources.slice(0, 6).map((s) => ({ n: s.n + " (MW)", v: (i: number) => f1(s.v[i]) })),
   ];
-  const plantRows = [
-    { plant: "Must_Plants", cat: "Must_Plants_cat", px: 200 },
-    { plant: "Thermal_Pool", cat: "Thermal_cat", px: 3200 },
-  ];
-  const statusOf = (i: number) => (open(i) ? (approval ? "Pending approval" : "Draft") : "Cancelled for resubmission");
   return (
     <div className="flex flex-col gap-3">
       <Panel title={approval ? "Single bids to approve" : "Single bid"} sub={`${groupName(market)}s ${win.start + 1}–${win.end} · purple = bid quantity`}
@@ -471,11 +542,11 @@ function SingleBidView({ market, day, nowB, live, notify, approval }: ViewProps 
                   const i = from + k, ok = open(i);
                   return (
                     <td key={i} className="border-b px-1 py-1 text-center">
-                      {approval ? <span className="num text-[12px] font-semibold">{q(i).toFixed(1)}</span> : (
+                      {approval ? <span className="num text-[12px] font-semibold">{f1(q(i))}</span> : (
                         <div className="flex flex-col items-center gap-0.5">
                           <input type="checkbox" aria-label={`Bid block ${i + 1}`} disabled={!ok} checked={(sel[i] ?? ok) && ok}
                             onChange={(e) => setSel((s) => ({ ...s, [i]: e.target.checked }))} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" />
-                          <input type="number" aria-label={`Quantity block ${i + 1}`} disabled={!ok} value={q(i)}
+                          <input type="number" aria-label={`Quantity block ${i + 1}`} disabled={!ok} value={q(i) ?? ""} placeholder={NA}
                             onChange={(e) => setQty((s) => ({ ...s, [i]: Number(e.target.value) }))}
                             className="num h-6 w-14 rounded border bg-card px-1 text-center text-[11.5px] disabled:opacity-50" />
                         </div>
@@ -507,29 +578,15 @@ function SingleBidView({ market, day, nowB, live, notify, approval }: ViewProps 
             <tbody>
               <tr className="font-semibold">
                 <td colSpan={3} className="border-b px-2 py-1 text-[12px]">Total bid volume</td>
-                {Array.from({ length: Math.min(8, to - from) }, (_, k) => <Fragment key={k}><td className={td}>{q(from + k).toFixed(1)}</td><td className={td}>{day.price[from + k]}</td></Fragment>)}
+                {Array.from({ length: Math.min(8, to - from) }, (_, k) => <Fragment key={k}><td className={td}>{f1(q(from + k))}</td><td className={td}>{fInr(day.price[from + k])}</td></Fragment>)}
               </tr>
-              {plantRows.map((p, pi) => (
-                <tr key={p.plant} className="hover:bg-accent/40">
-                  <td className="border-b px-2 py-1 text-[12px]">{p.plant}</td><td className={td}>{p.cat}</td><td className={td}>{p.px}</td>
-                  {Array.from({ length: Math.min(8, to - from) }, (_, k) => <Fragment key={k}><td className={td}>{(q(from + k) * (pi === 0 ? 1 : 0)).toFixed(1)}</td><td className={td}>{pi === 0 ? day.price[from + k] : 0}</td></Fragment>)}
+              {/* No plant-bid API yet: the approval trail is "-". */}
+              {["Exchange split", "Revision no.", "Prepared by", "Prepared at", "Status"].map((n) => (
+                <tr key={n}>
+                  <td colSpan={3} className="border-b px-2 py-1 text-[12px] font-medium">{n}</td>
+                  {Array.from({ length: Math.min(8, to - from) }, (_, k) => <td key={k} colSpan={2} className={td}>{NA}</td>)}
                 </tr>
               ))}
-              {[
-                ["Exchange split", () => "IEX-100 · PXIL-0"],
-                ["Revision no.", () => "3"],
-                ["Prepared by", () => "Ptcindia"],
-                ["Prepared at", () => "15:55"],
-              ].map(([n, f]) => (
-                <tr key={n as string}>
-                  <td colSpan={3} className="border-b px-2 py-1 text-[12px] font-medium">{n as string}</td>
-                  {Array.from({ length: Math.min(8, to - from) }, (_, k) => <td key={k} colSpan={2} className={td}>{(f as () => string)()}</td>)}
-                </tr>
-              ))}
-              <tr>
-                <td colSpan={3} className="border-b px-2 py-1 text-[12px] font-medium">Status</td>
-                {Array.from({ length: Math.min(8, to - from) }, (_, k) => <td key={k} colSpan={2} className={td}><StatusChip s={statusOf(from + k)} /></td>)}
-              </tr>
             </tbody>
           </table>
         </div>
@@ -620,20 +677,11 @@ function BidStatusView({ market, exchange, day, nowB, live, notify }: ViewProps)
     b: String(i + 1), t: blockTime(i), acp: i < upTo ? day.acp[i] : null, bid: day.bid[i], traded: i < upTo ? day.traded[i] : null,
   })), [day, upTo]);
   const AX = { fontSize: 11, fill: cv("--muted") };
-  const rows = Array.from({ length: BLOCKS }, (_, i) => i).filter((i) => i < upTo).map((i) => {
-    const has = day.bid[i] !== 0;
-    return [
-      blockTime(i), has ? 1 : 0,
-      has ? <StatusChip s="Submitted" /> : "—",
-      has ? `${Math.abs(day.bid[i])}@1` : "—",
-      has ? "1_1" : "0_0",
-      has ? <span className="text-[11px] leading-tight">0@0 · 0@1 · {day.bid[i] * 10}@2 · {day.bid[i] * 10}@10000</span> : "—",
-      has ? <StatusChip s="Accepted" /> : "—",
-      "—", "—",
-      i < upTo ? day.acp[i].toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—",
-      <span className={day.traded[i] < 0 ? "text-[color:var(--ch-pos)]" : "text-[color:var(--ch-neg)]"}>{day.traded[i].toFixed(2)}</span>,
-    ];
-  });
+  // No bid-status API yet: a row only for blocks the API has a bid for (none yet); unknown fields "-".
+  const rows = Array.from({ length: BLOCKS }, (_, i) => i).filter((i) => i < upTo && day.bid[i] != null).map((i) => [
+    blockTime(i), NA, NA, f1(day.bid[i]), NA, NA, NA, NA, NA, fInr(day.acp[i]),
+    day.traded[i] == null ? NA : <span className={day.traded[i]! < 0 ? "text-[color:var(--ch-pos)]" : "text-[color:var(--ch-neg)]"}>{day.traded[i]!.toFixed(2)}</span>,
+  ]);
   return (
     <div className="flex flex-col gap-3">
       <Panel title={`Market by exchange · ${exchange}`} sub={`${MARKETS.find((m) => m.id === market)!.name}: area-clearing price, bidded and traded volume per block`}>
@@ -680,23 +728,27 @@ function SubmissionStatusView({ notify }: ViewProps) {
 
 function TradeStatusView({ date, day, nowB, live, notify }: ViewProps) {
   const upTo = live ? nowB + 1 : BLOCKS;
-  const rows = Array.from({ length: upTo }, (_, i) => [
+  // No trade API yet: a row only for blocks the API has a trade for (none yet); the cards show "-".
+  const tone = (v: number) => (v < 0 ? "text-[color:var(--ch-pos)]" : "text-[color:var(--ch-neg)]");
+  const traded = day.traded.slice(0, upTo).filter((v): v is number => v != null);
+  const rows = Array.from({ length: upTo }, (_, i) => i).filter((i) => day.traded[i] != null).map((i) => [
     fmtDate(date), blockTime(i),
-    <span className={day.traded[i] < 0 ? "text-[color:var(--ch-pos)]" : "text-[color:var(--ch-neg)]"}>{day.traded[i]}</span>,
-    0,
-    <span className={day.traded[i] < 0 ? "text-[color:var(--ch-pos)]" : "text-[color:var(--ch-neg)]"}>{day.traded[i]}</span>,
-    day.acp[i].toLocaleString("en-IN"),
+    <span className={tone(day.traded[i]!)}>{day.traded[i]}</span>,
+    NA,
+    <span className={tone(day.traded[i]!)}>{day.traded[i]}</span>,
+    fInr(day.acp[i]),
   ]);
-  const sold = day.traded.slice(0, upTo).filter((v) => v < 0).reduce((s, v) => s - v, 0) / 4;
-  const bought = day.traded.slice(0, upTo).filter((v) => v > 0).reduce((s, v) => s + v, 0) / 4;
-  const avgAcp = day.acp.slice(0, upTo).reduce((s, v) => s + v, 0) / Math.max(1, upTo);
+  const acps = day.acp.slice(0, upTo).filter((v): v is number => v != null);
+  const sold = traded.length ? traded.filter((v) => v < 0).reduce((s, v) => s - v, 0) / 4 : null;
+  const bought = traded.length ? traded.filter((v) => v > 0).reduce((s, v) => s + v, 0) / 4 : null;
+  const avgAcp = traded.length && acps.length ? acps.reduce((s, v) => s + v, 0) / acps.length : null;
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-        <KpiCard title="Sold" strip={cv("--pos")} value={`${sold.toFixed(1)} MWh`} caption="Cleared sell volume" />
-        <KpiCard title="Bought" strip={cv("--neg")} value={`${bought.toFixed(1)} MWh`} caption="Cleared buy volume" />
-        <KpiCard title="Average ACP" strip={cv("--demand")} value={`₹${Math.round(avgAcp).toLocaleString("en-IN")}`} caption="per MWh" />
-        <KpiCard title="Blocks traded" strip={cv("--c-isgs")} value={`${day.traded.slice(0, upTo).filter((v) => v !== 0).length} / ${BLOCKS}`} caption={live ? "so far today" : "for the day"} />
+        <KpiCard title="Sold" strip={cv("--pos")} value={sold == null ? NA : `${sold.toFixed(1)} MWh`} caption="Cleared sell volume" />
+        <KpiCard title="Bought" strip={cv("--neg")} value={bought == null ? NA : `${bought.toFixed(1)} MWh`} caption="Cleared buy volume" />
+        <KpiCard title="Average ACP" strip={cv("--demand")} value={avgAcp == null ? NA : `₹${Math.round(avgAcp).toLocaleString("en-IN")}`} caption="per MWh" />
+        <KpiCard title="Blocks traded" strip={cv("--c-isgs")} value={traded.length ? `${traded.filter((v) => v !== 0).length} / ${BLOCKS}` : NA} caption={live ? "so far today" : "for the day"} />
       </div>
       <Panel title="Trade status" action={<button type="button" className={btnGhost} onClick={() => notify("Report download will be connected to the API.")}><Download className="h-3.5 w-3.5" />Download report</button>}>
         <div className="max-h-[560px] overflow-auto">
@@ -748,7 +800,8 @@ export function TradingDeskPanel() {
     }
   };
 
-  const day = useMemo(() => (deskData ? deskDay(deskData) : sampleDay(market, exchange, date)), [deskData, market, exchange, date]);
+  // Only API data: RTM Scheduling's desk; everything else has no API yet, so it shows "-".
+  const day = useMemo(() => (deskData ? deskDay(deskData) : emptyDay()), [deskData]);
   const props: ViewProps = { market, exchange, date, day, nowB, live, notify: setNotice };
   const key = `${market}|${exchange}|${date}|${view}`;
 
@@ -781,7 +834,7 @@ export function TradingDeskPanel() {
             {live && <span className="num text-[11px] text-muted-foreground">· Block {nowB + 1}</span>}
           </div>
           <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: useDesk ? "var(--pos-soft)" : "var(--warn-soft)" }}>
-            {useDesk ? (deskData ? "Live data" : deskError ? "No data" : "Loading…") : "Sample data"}
+            {useDesk ? (deskData ? "Live data" : deskError ? "No data" : "Loading…") : view === "single" && market === "rtm" && exchange === "IEX" ? "Proxy data" : "No API yet"}
           </span>
         </div>
       </div>
@@ -798,7 +851,8 @@ export function TradingDeskPanel() {
           </Panel>
         )}
         {view === "sched" && (!useDesk || deskData) && <SchedulingView {...props} desk={deskData} onRun={useDesk ? runScheduling : undefined} />}
-        {view === "single" && <SingleBidView {...props} />}
+        {/* RTM · IEX Single bid: the exchange desk's screen on proxy data (no single-bid API yet) */}
+        {view === "single" && (market === "rtm" && exchange === "IEX" ? <RtmSingleBidView date={date} nowB={nowB} live={live} notify={setNotice} /> : <SingleBidView {...props} />)}
         {view === "singleApp" && <SingleBidView {...props} approval />}
         {view === "block" && <BlockBidView {...props} />}
         {view === "blockApp" && <BlockBidView {...props} approval />}
