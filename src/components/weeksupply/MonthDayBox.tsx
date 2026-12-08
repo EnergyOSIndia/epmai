@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Chart, type ChartOptions } from "@highcharts/react";
+import type { ChartOptions } from "@highcharts/react";
+import { Chart } from "@/components/chart/HChart";
 import "@/components/DemandCalendar.css";
 import { dayChartOptions } from "./DayChartCard";
 import { BLOCKS, type DayData, type SupplyGraphType } from "./weekSupplyData";

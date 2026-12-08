@@ -14,6 +14,7 @@ import { GlossaryPage } from "@/pages/Glossary/GlossaryPage";
 import { LoginPage } from "@/pages/Auth/LoginPage";
 import { VerifyOtpPage } from "@/pages/Auth/VerifyOtpPage";
 import { ProfilePage } from "@/pages/Profile/ProfilePage";
+import { LegendColorsPage } from "@/pages/Theme/LegendColorsPage";
 import { NotFoundPage } from "@/pages/NotFound/NotFoundPage";
 import { prettyUrls, upgradeHashUrl } from "@/lib/prettyUrls";
 
@@ -49,6 +50,7 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: "/login", component: LoginPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/verify-otp", component: VerifyOtpPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/profile", component: ProfilePage }),
+  createRoute({ getParentRoute: () => rootRoute, path: "/theme/legends", component: LegendColorsPage }),
 ]);
 
 // Browser history with readable URLs (/planning/week-ahead/supply-availability …): `prettyUrls`

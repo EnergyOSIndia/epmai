@@ -4,6 +4,7 @@
  * Fetches from /optimization/iterative/run or /milp/run API.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { lg } from "@/theme/legendColors";
 import { useOptimization } from "@/hooks/useOptimization";
 import { OptMethodSelector } from "@/components/OptMethodSelector";
 import type { HorizonId, OptPlantResult } from "@/data/optimizationApi";
@@ -61,12 +62,12 @@ function BlockChart({ dc, sg, actualSg = [], height = 140, id = "chart" }: {
       }}>
       <defs>
         <linearGradient id={`dcGrad_${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.25} />
-          <stop offset="100%" stopColor="#3b82f6" stopOpacity={0.02} />
+          <stop offset="0%" stopColor={lg("plantDc")} stopOpacity={0.25} />
+          <stop offset="100%" stopColor={lg("plantDc")} stopOpacity={0.02} />
         </linearGradient>
         <linearGradient id={`sgGrad_${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.3} />
-          <stop offset="100%" stopColor="#f59e0b" stopOpacity={0.02} />
+          <stop offset="0%" stopColor={lg("optimizedSg")} stopOpacity={0.3} />
+          <stop offset="100%" stopColor={lg("optimizedSg")} stopOpacity={0.02} />
         </linearGradient>
       </defs>
 
@@ -103,18 +104,18 @@ function BlockChart({ dc, sg, actualSg = [], height = 140, id = "chart" }: {
       <path d={areaPath(sg)} fill={`url(#sgGrad_${uid})`} />
 
       {/* DC line (blue flat) */}
-      <path d={linePath(dc)} fill="none" stroke="#3b82f6" strokeWidth={1.8} strokeLinejoin="round" />
+      <path d={linePath(dc)} fill="none" stroke={lg("plantDc")} strokeWidth={1.8} strokeLinejoin="round" />
       {/* Actual SG line (grey dashed — before optimization) */}
-      {actualSg.length > 0 && <path d={linePath(actualSg)} fill="none" stroke="#94a3b8" strokeWidth={1.2} strokeDasharray="4,3" strokeLinejoin="round" opacity={0.7} />}
+      {actualSg.length > 0 && <path d={linePath(actualSg)} fill="none" stroke={lg("actualSg")} strokeWidth={1.2} strokeDasharray="4,3" strokeLinejoin="round" opacity={0.7} />}
       {/* Optimized SG line (orange — after optimization) */}
-      <path d={linePath(sg)} fill="none" stroke="#f59e0b" strokeWidth={1.8} strokeLinejoin="round" />
+      <path d={linePath(sg)} fill="none" stroke={lg("optimizedSg")} strokeWidth={1.8} strokeLinejoin="round" />
 
       {/* Curtailment zone (gap between DC and SG) */}
       {dc.map((dv, i) => {
         const sv = sg[i] ?? 0;
         if (dv - sv < 1) return null;
         return <rect key={`c${i}`} x={x(i) - bw / 2} y={y(dv)} width={bw} height={y(sv) - y(dv)}
-          fill="#ef4444" opacity={0.08} />;
+          fill={lg("curtailmentZone")} opacity={0.08} />;
       })}
 
       {/* Hover handled by onMouseMove on SVG */}
@@ -124,9 +125,9 @@ function BlockChart({ dc, sg, actualSg = [], height = 140, id = "chart" }: {
         <>
           <line x1={x(hover)} y1={T} x2={x(hover)} y2={T + ch}
             stroke="hsl(var(--muted-foreground))" strokeWidth={0.8} strokeDasharray="2,2" />
-          <circle cx={x(hover)} cy={y(dc[hover])} r={4} fill="#3b82f6" stroke="#fff" strokeWidth={1.5} />
-          {actualSg.length > hover && <circle cx={x(hover)} cy={y(actualSg[hover])} r={3} fill="#94a3b8" stroke="#fff" strokeWidth={1} />}
-          <circle cx={x(hover)} cy={y(sg[hover])} r={4} fill="#f59e0b" stroke="#fff" strokeWidth={1.5} />
+          <circle cx={x(hover)} cy={y(dc[hover])} r={4} fill={lg("plantDc")} stroke="#fff" strokeWidth={1.5} />
+          {actualSg.length > hover && <circle cx={x(hover)} cy={y(actualSg[hover])} r={3} fill={lg("actualSg")} stroke="#fff" strokeWidth={1} />}
+          <circle cx={x(hover)} cy={y(sg[hover])} r={4} fill={lg("optimizedSg")} stroke="#fff" strokeWidth={1.5} />
 
           {/* Tooltip */}
           {(() => {
@@ -143,19 +144,19 @@ function BlockChart({ dc, sg, actualSg = [], height = 140, id = "chart" }: {
                 <text x={tx + 2} y={ty + 11} fontSize={9.5} fill="#fff" fontWeight={700}>
                   Block {hover + 1} · {timeStr(hover)}
                 </text>
-                <text x={tx + 2} y={ty + 24} fontSize={9} fill="#3b82f6" fontWeight={600}>
+                <text x={tx + 2} y={ty + 24} fontSize={9} fill={lg("plantDc")} fontWeight={600}>
                   ● DC: {dc[hover].toFixed(1)} MW
                 </text>
                 {hasActual && (
-                  <text x={tx + 2} y={ty + 36} fontSize={9} fill="#94a3b8" fontWeight={500}>
+                  <text x={tx + 2} y={ty + 36} fontSize={9} fill={lg("actualSg")} fontWeight={500}>
                     ● Actual SG: {asg.toFixed(1)} MW
                   </text>
                 )}
-                <text x={tx + 2} y={ty + (hasActual ? 48 : 36)} fontSize={9} fill="#f59e0b" fontWeight={600}>
+                <text x={tx + 2} y={ty + (hasActual ? 48 : 36)} fontSize={9} fill={lg("optimizedSg")} fontWeight={600}>
                   ● Optimized: {sg[hover].toFixed(1)} MW
                 </text>
                 {diff > 1 && (
-                  <text x={tx + 2} y={ty + (hasActual ? 60 : 48)} fontSize={8.5} fill="#ef4444" fontWeight={500}>
+                  <text x={tx + 2} y={ty + (hasActual ? 60 : 48)} fontSize={8.5} fill={lg("curtailmentZone")} fontWeight={500}>
                     ▼ Curtailed: {diff.toFixed(1)} MW
                   </text>
                 )}
@@ -222,9 +223,9 @@ function PlantCard({ plant, dc96, sg96, actualSg96 = [], idx }: {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8,
         padding: "8px 0", borderTop: "1px solid hsl(var(--border))" }}>
         <div style={{ fontSize: 12 }}>
-          <span style={{ color: "#3b82f6", fontWeight: 600 }}>DC: {dcAvg.toFixed(1)}</span>
+          <span style={{ color: lg("plantDc"), fontWeight: 600 }}>DC: {dcAvg.toFixed(1)}</span>
           <span style={{ opacity: 0.3, margin: "0 6px" }}>→</span>
-          <span style={{ color: "#f59e0b", fontWeight: 600 }}>SG: {sgAvg.toFixed(1)}</span>
+          <span style={{ color: lg("optimizedSg"), fontWeight: 600 }}>SG: {sgAvg.toFixed(1)}</span>
           <span style={{ opacity: 0.4, fontSize: 10 }}> MW</span>
         </div>
         <span style={{ fontSize: 10, opacity: 0.4 }}>
@@ -234,7 +235,7 @@ function PlantCard({ plant, dc96, sg96, actualSg96 = [], idx }: {
 
       {/* Curtailment info */}
       {hasCurt && (
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#ef4444",
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: lg("curtailmentZone"),
           padding: "6px 10px", marginTop: 4, borderRadius: 6, background: "rgba(239,68,68,0.06)" }}>
           <span>▼ Curtailed {curtPct.toFixed(0)}%</span>
           <span style={{ fontWeight: 600 }}>Saved ₹{(plant.saving_rs / 1e5).toFixed(2)} Lakh</span>
@@ -294,8 +295,8 @@ export function PlantDCvsSG({ tf = "da" }: { tf?: string }) {
         <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>Plant DC vs Optimized SG</h2>
         <p style={{ fontSize: 13, opacity: 0.5 }}>
           Technology hierarchy — each card shows 96-block{" "}
-          <span style={{ color: "#3b82f6", fontWeight: 600 }}>DC (blue)</span> vs{" "}
-          <span style={{ color: "#f59e0b", fontWeight: 600 }}>Optimized SG (orange)</span>
+          <span style={{ color: lg("plantDc"), fontWeight: 600 }}>DC (blue)</span> vs{" "}
+          <span style={{ color: lg("optimizedSg"), fontWeight: 600 }}>Optimized SG (orange)</span>
         </p>
       </div>
 
@@ -339,9 +340,9 @@ export function PlantDCvsSG({ tf = "da" }: { tf?: string }) {
 
       {/* Legend */}
       <div style={{ display: "flex", gap: 16, marginBottom: 16, fontSize: 12, flexWrap: "wrap" }}>
-        <span><span style={{ display: "inline-block", width: 16, height: 3, background: "#3b82f6", marginRight: 4, verticalAlign: "middle" }} /> DC (Max Declared Capacity)</span>
-        <span><span style={{ display: "inline-block", width: 16, marginRight: 4, verticalAlign: "middle", borderTop: "2px dashed #94a3b8", height: 0 }} /> Actual SG (Before Optimization)</span>
-        <span><span style={{ display: "inline-block", width: 16, height: 3, background: "#f59e0b", marginRight: 4, verticalAlign: "middle" }} /> Optimized SG (After Optimization)</span>
+        <span><span style={{ display: "inline-block", width: 16, height: 3, background: lg("plantDc"), marginRight: 4, verticalAlign: "middle" }} /> DC (Max Declared Capacity)</span>
+        <span><span style={{ display: "inline-block", width: 16, marginRight: 4, verticalAlign: "middle", borderTop: `2px dashed ${lg("actualSg")}`, height: 0 }} /> Actual SG (Before Optimization)</span>
+        <span><span style={{ display: "inline-block", width: 16, height: 3, background: lg("optimizedSg"), marginRight: 4, verticalAlign: "middle" }} /> Optimized SG (After Optimization)</span>
       </div>
 
       {/* Technology groups */}

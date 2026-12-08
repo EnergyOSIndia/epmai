@@ -7,7 +7,7 @@
 // data only — exactly in the spirit of the rest of this app's simulated figures.
 
 import { PLANTS, type Plant } from "@/data/engine"
-import { SERIES_COLORS } from "./constants"
+import { lineColor } from "@/theme/legendColors"
 
 export type GroupBy = "category" | "technology" | "vc" | "plants"
 
@@ -60,7 +60,7 @@ export function groupsFor(by: GroupBy): Group[] {
     if (!dcByKey.has(k)) { dcByKey.set(k, 0); order.push(k) }
     dcByKey.set(k, dcByKey.get(k)! + p.dc)
   }
-  return order.map((name, i) => ({ name, color: SERIES_COLORS[i % SERIES_COLORS.length], share: dcByKey.get(name)! / totalDc }))
+  return order.map((name, i) => ({ name, color: lineColor(name, i), share: dcByKey.get(name)! / totalDc }))
 }
 
 /** Split one day's 96-block declared-capacity series into one series per group,

@@ -2,6 +2,7 @@
 // The data is mock (seeded per date, so it is stable across reloads) until the supply API exists.
 
 import { istNow } from "@/data/engine";
+import { lg, stackColor } from "@/theme/legendColors";
 
 export type SupplyGraphType = "category" | "technology" | "vc" | "plants";
 
@@ -14,18 +15,14 @@ export const GRAPH_TYPES: { id: SupplyGraphType; label: string }[] = [
 export const isGraphType = (v: unknown): v is SupplyGraphType => GRAPH_TYPES.some((g) => g.id === v);
 
 export const BLOCKS = 96;
-export const DEMAND_COLOR = "#ef4444";
-export const ROSTERING_COLOR = "#f472b6";
-export const PLANT_ROSTERING_COLOR = "#334155";
-export const SG_COLOR = "#60a5fa";
-export const CUMULATIVE_COLOR = "#fed7aa";
+// Shared legend colours (Theme → Legend colours). Rostering is one colour everywhere: dark enough
+// to read over the pastel supply stack and over the plants' bars.
+export const DEMAND_COLOR = lg("supplyDemand");
+export const ROSTERING_COLOR = lg("rostering");
+export const PLANT_ROSTERING_COLOR = lg("rostering");
+export const SG_COLOR = lg("sg");
+export const CUMULATIVE_COLOR = lg("cumulative");
 
-/** Fixed palette: soft blue, slate, light green, orange, periwinkle, coral, sea green, teal. */
-const PALETTE = [
-  "#93c5fd", "#475569", "#bef264", "#fdba74", "#a5b4fc", "#fca5a5", "#7fc8a9", "#14b8a6",
-  // Extra slots for the API graphs, which have more series than the base eight.
-  "#c4b5fd", "#67e8f9", "#f9a8d4", "#86efac", "#f0abfc", "#94a3b8", "#5eead4", "#fb7185", "#a3a3a3",
-];
 
 /** Supply series per graph type with their base MW (first = top of the stack). */
 const SERIES: Record<Exclude<SupplyGraphType, "plants">, [string, number][]> = {
@@ -48,7 +45,7 @@ export const seriesNames = (type: SupplyGraphType) =>
 export function colorOf(type: SupplyGraphType, name: string, names?: string[]): string {
   if (type === "plants") return name === "SG" ? SG_COLOR : CUMULATIVE_COLOR;
   const i = names ? names.indexOf(name) : SERIES[type].findIndex(([n]) => n === name);
-  return PALETTE[(i < 0 ? 0 : i) % PALETTE.length];
+  return stackColor(name, i < 0 ? 0 : i);
 }
 
 /* ---------- dates ---------- */

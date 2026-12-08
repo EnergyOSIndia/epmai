@@ -9,6 +9,7 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChevronLeft, ChevronRight, Menu, Upload } from "lucide-react";
 import { cv } from "@/components/chart/colors";
+import { lg } from "@/theme/legendColors";
 import { BLOCKS, blockTime as startTime } from "@/lib/blocks";
 import { cn } from "@/lib/utils";
 
@@ -193,7 +194,7 @@ export function RtmSingleBidView({ date, nowB, live, notify }: { date: string; n
               <div className="flex items-center justify-between">
                 <button type="button" aria-label="Earlier" onClick={() => setStart(Math.max(MIN, s0 - 1))} disabled={s0 <= MIN} className="grid h-8 w-8 place-items-center rounded-md hover:bg-accent disabled:opacity-30"><ChevronLeft className="h-5 w-5" /></button>
                 <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11.5px] text-muted-foreground">
-                  {([["Forecast", cv("--c-hydro"), "dash"], ["Supply", cv("--c-isgs"), "line"], ["Surplus", cv("--pos"), "dot"], ["Single Bid Qty", cv("--neg"), "dot"], ["Block Bid Qty", cv("--c-isgs"), "dot"], ["Reserved", cv("--c-solar"), "dot"], ["Deficit", cv("--neg"), "dot"], ["RTM-Bid", cv("--c-ipp"), "dot"]] as const).map(([n, c, k]) => (
+                  {([["Forecast", lg("deskForecast"), "dash"], ["Supply", lg("totalSupply"), "line"], ["Surplus", lg("surplus"), "dot"], ["Single Bid Qty", lg("singleBidQty"), "dot"], ["Block Bid Qty", lg("blockBidQty"), "dot"], ["Reserved", lg("reserved"), "dot"], ["Deficit", lg("deficit"), "dot"], ["RTM-Bid", lg("rtmBid"), "dot"]] as const).map(([n, c, k]) => (
                     <span key={n} className="inline-flex items-center gap-1.5">
                       {k === "dot" ? <i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: c }} /> : <i className="inline-block w-4" style={{ borderTop: `2px ${k === "dash" ? "dashed" : "solid"} ${c}` }} />}{n}
                     </span>
@@ -217,10 +218,10 @@ export function RtmSingleBidView({ date, nowB, live, notify }: { date: string; n
                       if (!d) return null;
                       const [a, b] = d.t.split("-");
                       const rows: [string, string, number][] = [
-                        ["Forecast", cv("--c-hydro"), d.forecast], ["Supply", cv("--c-isgs"), d.supply],
-                        ["Surplus", cv("--pos"), d.gap > 0 ? d.gap : 0], ["Deficit", cv("--neg"), d.gap < 0 ? d.gap : 0],
-                        ["Single Bid Qty", cv("--neg"), d.single], ["Block Bid Qty", cv("--c-isgs"), d.block],
-                        ["Reserved", cv("--c-solar"), d.reserved], ["RTM-Bid", cv("--c-ipp"), d.rtmBid],
+                        ["Forecast", lg("deskForecast"), d.forecast], ["Supply", lg("totalSupply"), d.supply],
+                        ["Surplus", lg("surplus"), d.gap > 0 ? d.gap : 0], ["Deficit", lg("deficit"), d.gap < 0 ? d.gap : 0],
+                        ["Single Bid Qty", lg("singleBidQty"), d.single], ["Block Bid Qty", lg("blockBidQty"), d.block],
+                        ["Reserved", lg("reserved"), d.reserved], ["RTM-Bid", lg("rtmBid"), d.rtmBid],
                       ];
                       return (
                         <div className="rounded-lg border bg-card px-3 py-2 text-[12px] shadow-md">
@@ -233,15 +234,15 @@ export function RtmSingleBidView({ date, nowB, live, notify }: { date: string; n
                     }} />
                     <ReferenceLine yAxisId="gap" y={0} stroke={cv("--neg")} strokeWidth={1} />
                     {/* RTM-Bid (purple, labelled) at the bottom of the surplus, the rest of the surplus (green) on top */}
-                    <Bar yAxisId="gap" dataKey="rtmBid" stackId="g" fill={cv("--c-ipp")} fillOpacity={0.35} stroke={cv("--c-ipp")} isAnimationActive={false}>
+                    <Bar yAxisId="gap" dataKey="rtmBid" stackId="g" fill={lg("rtmBid")} fillOpacity={0.35} stroke={lg("rtmBid")} isAnimationActive={false}>
                       <LabelList dataKey="rtmBid" position="center" formatter={(v: unknown) => (Number(v) > 0 ? Number(v).toFixed(2) : "")} style={{ fontSize: 9, fill: "hsl(var(--foreground))" }} />
                     </Bar>
-                    <Bar yAxisId="gap" dataKey="surplus" stackId="g" fill="var(--pos-soft)" stroke={cv("--pos")} strokeOpacity={0.6} isAnimationActive={false} />
+                    <Bar yAxisId="gap" dataKey="surplus" stackId="g" fill={lg("surplus")} fillOpacity={0.3} stroke={lg("surplus")} strokeOpacity={0.6} isAnimationActive={false} />
                     <Bar yAxisId="gap" dataKey="deficit" stackId="g" isAnimationActive={false}>
-                      {data.map((d) => <Cell key={d.b} fill="var(--neg-soft)" stroke={cv("--neg")} />)}
+                      {data.map((d) => <Cell key={d.b} fill={lg("deficit")} fillOpacity={0.3} stroke={lg("deficit")} />)}
                     </Bar>
-                    <Line yAxisId="mw" dataKey="forecast" stroke={cv("--c-hydro")} strokeDasharray="5 4" dot={false} strokeWidth={1.4} isAnimationActive={false} />
-                    <Line yAxisId="mw" dataKey="supply" stroke={cv("--c-isgs")} dot={false} strokeWidth={1.6} isAnimationActive={false} />
+                    <Line yAxisId="mw" dataKey="forecast" stroke={lg("deskForecast")} strokeDasharray="5 4" dot={false} strokeWidth={1.4} isAnimationActive={false} />
+                    <Line yAxisId="mw" dataKey="supply" stroke={lg("totalSupply")} dot={false} strokeWidth={1.6} isAnimationActive={false} />
                   </ComposedChart>
                 </ResponsiveContainer>
               </div>

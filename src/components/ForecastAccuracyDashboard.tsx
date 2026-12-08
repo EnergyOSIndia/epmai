@@ -10,6 +10,7 @@ import {
   Area, Bar, CartesianGrid, ComposedChart, Legend as RLegend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { dLabel, NOW, type TfId } from "@/data/engine";
+import { lg } from "@/theme/legendColors";
 import { buildForecastBlocks, lastBlockForDate, type ForecastBlock } from "@/data/forecastBlocks";
 
 /** Block-number x-axis ticks: every 3rd block across the full 96, always ending
@@ -112,10 +113,10 @@ function ChartTip({ active, payload, label }: { active?: boolean; payload?: { pa
     <div className="min-w-[180px] rounded-md border bg-popover p-2.5 text-xs text-popover-foreground shadow-lg">
       <div className="mb-1.5 font-semibold">Block {(label ?? 0) + 1}</div>
       <div className="space-y-0.5">
-        <TipRow c="#e11d48" n="Actual (MW)" v={r.actual.toLocaleString("en-IN")} />
-        <TipRow c="#2563eb" n="System Forecast (MW)" v={r.forecast!.toLocaleString("en-IN")} />
-        <TipRow c="#fca5a5" n="Roastering" v={(r.roasteringDelta! >= 0 ? "+" : "") + r.roasteringDelta} />
-        <TipRow c="#10b981" n="System MAPE %" v={r.mape + "%"} />
+        <TipRow c={lg("actual")} n="Actual (MW)" v={r.actual.toLocaleString("en-IN")} />
+        <TipRow c={lg("systemForecast")} n="System Forecast (MW)" v={r.forecast!.toLocaleString("en-IN")} />
+        <TipRow c={lg("rostering")} n="Roastering" v={(r.roasteringDelta! >= 0 ? "+" : "") + r.roasteringDelta} />
+        <TipRow c={lg("systemMape")} n="System MAPE %" v={r.mape + "%"} />
       </div>
     </div>
   );
@@ -157,10 +158,10 @@ export function ForecastAccuracyDashboard({ tf, date }: { tf: TfId; date?: Date 
               <XAxis dataKey="i" type="number" domain={["dataMin", "dataMax"]} tickFormatter={(v: number) => String(v + 1)} ticks={ticks} height={22} axisLine={false} tickLine={false} tick={<XTick />} />
               <YAxis yAxisId="mw" domain={[7500, 12000]} tickLine={false} axisLine={false} width={48} tick={{ fontSize: 10 }} />
               <YAxis yAxisId="pct" orientation="right" domain={[0, 18]} tickLine={false} axisLine={false} width={32} tick={{ fontSize: 10 }} />
-              <Bar yAxisId="pct" dataKey="mape" name="System MAPE %" fill="#6ee7b7" fillOpacity={0.55} isAnimationActive={false} maxBarSize={10} />
-              <Area yAxisId="mw" dataKey="roasterRange" name="Roastering" stroke="#f43f5e" strokeWidth={1} fill="#fca5a5" fillOpacity={0.38} isAnimationActive={false} connectNulls={false} />
-              <Line yAxisId="mw" dataKey="actual" name="Actual (MW)" type="monotone" stroke="#e11d48" strokeWidth={1.5} dot={false} isAnimationActive={false} connectNulls={false} />
-              <Line yAxisId="mw" dataKey="forecast" name="System Forecast (MW)" type="monotone" stroke="#2563eb" strokeWidth={2.5} dot={false} isAnimationActive={false} connectNulls={false} />
+              <Bar yAxisId="pct" dataKey="mape" name="System MAPE %" fill={lg("systemMape")} fillOpacity={0.35} isAnimationActive={false} maxBarSize={10} />
+              <Area yAxisId="mw" dataKey="roasterRange" name="Roastering" stroke={lg("rostering")} strokeWidth={1} fill={lg("rostering")} fillOpacity={0.22} isAnimationActive={false} connectNulls={false} />
+              <Line yAxisId="mw" dataKey="actual" name="Actual (MW)" type="monotone" stroke={lg("actual")} strokeWidth={1.5} dot={false} isAnimationActive={false} connectNulls={false} />
+              <Line yAxisId="mw" dataKey="forecast" name="System Forecast (MW)" type="monotone" stroke={lg("systemForecast")} strokeWidth={2.5} dot={false} isAnimationActive={false} connectNulls={false} />
               <Tooltip content={<ChartTip />} />
               <RLegend wrapperStyle={{ fontSize: 12, paddingTop: 14 }} />
             </ComposedChart>
@@ -172,7 +173,7 @@ export function ForecastAccuracyDashboard({ tf, date }: { tf: TfId; date?: Date 
         <div className="mb-2 text-sm font-semibold">Forecast Error Analysis</div>
         <div className="grid flex-1 grid-cols-2 gap-3">
           <ErrorTable title="System Forecast" buckets={SYS_BUCKETS} />
-          <ErrorTable title="Manual Forecast" buckets={MAN_BUCKETS} color="#3b82f6" />
+          <ErrorTable title="Manual Forecast" buckets={MAN_BUCKETS} color={lg("manualForecast")} />
         </div>
       </div>
     </div>

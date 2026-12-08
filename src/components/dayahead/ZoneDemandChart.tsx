@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { cv } from "@/components/chart/colors";
+import { lg } from "@/theme/legendColors";
 import { BLOCKS, blockTime } from "@/lib/dayahead";
 import { cn } from "@/lib/utils";
 import { ZONES, type ZoneId, type ZoneLine } from "@/lib/zoneDemand";
 
-/** Zone colours: ED blue, WD gold, CD green (themed chart tokens, light / dark). */
-export const ZONE_COLOR: Record<ZoneId, string> = { east: cv("--c-isgs"), west: cv("--c-solar"), central: cv("--pos") };
+/** Zone colours from the shared legend registry (Theme → Legend colours). */
+export const ZONE_COLOR: Record<ZoneId, string> = { east: lg("zoneEast"), west: lg("zoneWest"), central: lg("zoneCentral") };
 
 type Zone = (typeof ZONES)[number];
 type Row = { b: number; t: string } & Record<string, number | string | undefined>;

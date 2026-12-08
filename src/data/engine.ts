@@ -98,8 +98,8 @@ export const PLANTS: Plant[] = [
   { name: "TORRENT_GUVNL", cat: "IPP", vc: 10273, dc: 250 }, { name: "DADRI_RF", cat: "ISGS", vc: 11714, dc: 120 },
 ];
 export const SRC: [string, string][] = [
-  ["State thermal", "--c-state"], ["ISGS (central)", "--c-isgs"], ["IPP / PPA", "--c-ipp"],
-  ["Hydro", "--c-hydro"], ["Wind", "--c-wind"], ["Solar", "--c-solar"],
+  ["State thermal", "lg:stateThermal"], ["ISGS (central)", "lg:isgs"], ["IPP / PPA", "lg:ipp"],
+  ["Hydro", "lg:hydro"], ["Wind", "lg:windGen"], ["Solar", "lg:solar"],
 ];
 type DC = Record<string, number[]>;
 const catSum = (dc: DC, cat: string, t: number) => sum(PLANTS.filter((p) => p.cat === cat).map((p) => dc[p.name][t]));
@@ -411,7 +411,7 @@ export const dayOf = (tf: TfId) => (tf === "id" ? TODAY : TOM);
 export const AGG: Record<string, Agg> = { wk: WK, mo: MO, yr: YR, lt: LT };
 export const ptH: Record<string, number> = { wk: 1, mo: 24 * 0.72, yr: 730 * 0.68, lt: 8760 * 0.66 };
 export const layerCfg = (ls: number[][]) =>
-  ls.map((v, i) => ({ name: i < 6 ? SRC[i][0] : "Storage (BESS/PSP)", color: i < 6 ? SRC[i][1] : "--c-store", v }));
+  ls.map((v, i) => ({ name: i < 6 ? SRC[i][0] : "Storage (BESS/PSP)", color: i < 6 ? SRC[i][1] : "lg:storage", v }));
 export const MPS = [1.2, 1.9, 2.8, 3.6, 4.5, 5.8, 7.5];
 export const TGT = [2, 3, 3, 4, 5, 6, 8];
 export const ARR_RATE = 5.1;

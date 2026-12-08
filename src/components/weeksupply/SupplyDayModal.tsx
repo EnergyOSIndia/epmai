@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
-import { Chart, type ChartOptions } from "@highcharts/react";
+import type { ChartOptions } from "@highcharts/react";
+import { Chart } from "@/components/chart/HChart";
 import "@/components/DemandCalendar.css";
 import { KpiStrip } from "@/components/KpiStrip";
 import { dayChartOptions } from "./DayChartCard";

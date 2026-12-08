@@ -94,7 +94,13 @@ export function hx(c: string): [number, number, number] {
   return [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) as [number, number, number];
 }
 
+/** Surplus / deficit heat colours are the shared legend colours (Theme → Legends). */
+const LG_OF: Record<string, string> = { "--dc-surhi": "--lg-surplus", "--dc-defhi": "--lg-deficit", "--dc-def": "--lg-deficit", "--dc-sur": "--lg-surplus" };
+
 export function cvFallback(n: string) {
+  // --dc-* live on .dc-root, so read on <html> they come back empty: use the legend colour.
+  const lg = LG_OF[n] && typeof document !== "undefined" ? getComputedStyle(document.documentElement).getPropertyValue(LG_OF[n]).trim() : "";
+  if (lg) return lg;
   // last-ditch defaults if a CSS var reads empty (shouldn't happen once mounted)
   return ({ "--dc-mid": "#f0efec", "--dc-surhi": "#184f95", "--dc-defhi": "#a61e1e", "--dc-text": "#111", "--dc-text2": "#555", "--dc-muted": "#888", "--dc-surface": "#fff", "--dc-grid": "#eee", "--dc-def": "#e34948" } as Record<string, string>)[n] || "#999";
 }

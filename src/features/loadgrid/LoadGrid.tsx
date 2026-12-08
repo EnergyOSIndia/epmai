@@ -5,7 +5,7 @@
 // series shown depends on the Planning-horizon module (demand / supply / opt).
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
-import { Chart } from "@highcharts/react"
+import { Chart } from "@/components/chart/HChart"
 import "@highcharts/react/series/BoxPlot" // registers the boxplot series type
 import { MONTHS, monthName } from "./constants"
 import { fullGroupedBoxOptions, fullGroupedLineOptions, fullMonthOptions, miniGroupedBoxOptions, miniGroupedLineOptions, miniMonthOptions, type Kind } from "./monthCharts"

@@ -1,6 +1,7 @@
 // Data for the Day-ahead Demand "Forecast" page. System Forecast, Actual, MAPE and Roastering
 // come from the day-ahead API (Redux `fetchDayAhead`, GET /day_ahead) and the weather from
 // `weather/multi` (`fetchWeather`). Manual Forecast has no API yet (marked TODO).
+import { lg } from "@/theme/legendColors";
 import { useEffect, useMemo, useState } from "react";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { fetchDayAhead, fetchWeather, fetchWeatherAverage } from "@/store/slice/demandApiSlice";
@@ -206,10 +207,10 @@ export function kpisOf(a: number[]): Kpis {
 }
 
 export const PERIODS = [
-  { label: "Night (00–06)", color: "#111827", from: 0 },
-  { label: "Morning Ramp (06–12)", color: "#3b82f6", from: 24 },
-  { label: "Afternoon (12–18)", color: "#f97316", from: 48 },
-  { label: "Evening Peak (18–24)", color: "#ef4444", from: 72 },
+  { label: "Night (00–06)", color: lg("night"), from: 0 },
+  { label: "Morning Ramp (06–12)", color: lg("morningRamp"), from: 24 },
+  { label: "Afternoon (12–18)", color: lg("afternoon"), from: 48 },
+  { label: "Evening Peak (18–24)", color: lg("eveningPeak"), from: 72 },
 ];
 
 export function periodsOf(a: number[]) {

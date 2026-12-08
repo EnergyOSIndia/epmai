@@ -65,16 +65,16 @@ export function YearSeasonSpark({ fallback, height = 20 }: { fallback?: ChartSpe
         {boxes.map((b, i) => {
           const cx = i * 100 + 50, bw = 44, cap = 24;
           return (
-            <g key={b.name} stroke="var(--ch-buy, #2D8B8B)" vectorEffect="non-scaling-stroke">
+            <g key={b.name} stroke="var(--lg-distribution)" vectorEffect="non-scaling-stroke">
               {/* Whisker min–max with caps. */}
               <line x1={cx} x2={cx} y1={y(b.max)} y2={y(b.min)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
               <line x1={cx - cap / 2} x2={cx + cap / 2} y1={y(b.max)} y2={y(b.max)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
               <line x1={cx - cap / 2} x2={cx + cap / 2} y1={y(b.min)} y2={y(b.min)} strokeWidth={1} vectorEffect="non-scaling-stroke" />
               {/* Box Q1–Q3. */}
               <rect x={cx - bw / 2} width={bw} y={y(b.q3)} height={Math.max(0.5, y(b.q1) - y(b.q3))}
-                fill="var(--ch-buy, #2D8B8B)" fillOpacity={0.25} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                fill="var(--lg-distribution)" fillOpacity={0.25} strokeWidth={1} vectorEffect="non-scaling-stroke" />
               {/* Median. */}
-              <line x1={cx - bw / 2} x2={cx + bw / 2} y1={y(b.med)} y2={y(b.med)} stroke="var(--ch-neg, #ef4444)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+              <line x1={cx - bw / 2} x2={cx + bw / 2} y1={y(b.med)} y2={y(b.med)} stroke="var(--lg-median)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
             </g>
           );
         })}

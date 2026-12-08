@@ -7,7 +7,7 @@ import type { ChartOptions } from "@highcharts/react"
 import type { DayRow } from "./types"
 import { boxStats, INTERVAL_LABELS } from "./stats"
 import { baseChart, sideLegend, type ChartTheme } from "./theme"
-import { SERIES_COLORS } from "./constants"
+import { lgLine } from "@/theme/legendColors"
 
 export type Kind = "line" | "box"
 
@@ -200,7 +200,7 @@ export function fullMonthOptions(
       series: days.map((d, i) => ({
         type: "line",
         name: dayLabel(d),
-        color: SERIES_COLORS[i % SERIES_COLORS.length],
+        color: lgLine(i),
         data: d.values,
         custom: { date: d.date },
       })),

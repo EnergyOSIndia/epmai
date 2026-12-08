@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
-import { Chart, type ChartOptions } from "@highcharts/react";
+import type { ChartOptions } from "@highcharts/react";
+import { Chart } from "@/components/chart/HChart";
 import "@highcharts/react/options/Exporting";
 // Highcharts' no-data module (from the same es-modules build @highcharts/react uses): a chart whose
 // series are all empty shows "No data available".

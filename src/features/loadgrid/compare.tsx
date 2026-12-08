@@ -13,7 +13,8 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { Chart, type ChartOptions } from "@highcharts/react"
+import type { ChartOptions } from "@highcharts/react"
+import { Chart } from "@/components/chart/HChart"
 import "@highcharts/react/series/BoxPlot"
 
 /* ---------------- Compare context ---------------- */

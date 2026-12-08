@@ -47,9 +47,9 @@ function gDemand(tf: TfId, is96: boolean): ModData {
   if (is96) {
     const D = dayOf(tf), pk = maxI(D.dem), mn = minI(D.dem), mu = (sum(D.dem) * 0.25) / 1000;
     const lines: Line[] = tf === "id"
-      ? [{ name: "Actual", v: D.act, color: "--ink", w: 2.2 }, { name: "Revised forecast", v: D.rev, color: "--demand", w: 2.2 },
-         { name: "Day-ahead forecast", v: D.F, color: "--demand", dash: "4 3", w: 1.3 }]
-      : [{ name: "Forecast", v: D.F, color: "--demand", w: 2.4 }];
+      ? [{ name: "Actual", v: D.act, color: "lg:actual", w: 2.2 }, { name: "Revised forecast", v: D.rev, color: "lg:revisedForecast", w: 2.2 },
+         { name: "Day-ahead forecast", v: D.F, color: "lg:systemForecast", dash: "4 3", w: 1.3 }]
+      : [{ name: "Forecast", v: D.F, color: "lg:systemForecast", w: 2.4 }];
     const mape = tf === "id" ? todayMape() : 2.8;
     const a = nn(D.act[nowB]), dv = (a - D.F[nowB]) / D.F[nowB];
     return {
@@ -70,7 +70,7 @@ function gDemand(tf: TfId, is96: boolean): ModData {
   }
   const A = AGG[tf], pk = maxI(A.F);
   return {
-    chart: { x: A.x, xt: A.xt, band: { lo: A.lo, hi: A.hi, name: "P10–P90" }, lines: [{ name: tf === "wk" ? "Hourly forecast" : "Peak forecast", v: A.F, color: "--demand", w: 2.2 }], unit: "MW", yl: (tf === "wk" ? "Demand" : "Peak demand") + " (MW)" },
+    chart: { x: A.x, xt: A.xt, band: { lo: A.lo, hi: A.hi, name: "P10–P90" }, lines: [{ name: tf === "wk" ? "Hourly forecast" : "Peak forecast", v: A.F, color: "lg:systemForecast", w: 2.2 }], unit: "MW", yl: (tf === "wk" ? "Demand" : "Peak demand") + " (MW)" },
     kpis: [
       { l: "Peak", v: mw(A.F[pk]), u: "MW", s: A.xt[pk] }, { l: "Average", v: mw(avg(A.F)), u: "MW" },
       { l: "Energy", v: inr((sum(A.F) * ptH[tf]) / 1000, 0), u: "MU", s: "estimated" },
@@ -90,7 +90,7 @@ function gSupply(tf: TfId, is96: boolean): ModData {
   const reSh = (re[pk] / D.avail[pk]) * 100;
   const x = is96 ? BL : AGG[tf].x;
   return {
-    chart: { x, xt: is96 ? BLR : AGG[tf].xt, layers, lines: [{ name: "Demand", v: dem, color: "--demand", w: 2, dash: "5 3" }], unit: "MW", yl: "Available capacity (MW)", now: tf === "id" ? nowB : null, zero: true },
+    chart: { x, xt: is96 ? BLR : AGG[tf].xt, layers, lines: [{ name: "Demand", v: dem, color: "lg:supplyDemand", w: 2, dash: "5 3" }], unit: "MW", yl: "Available capacity (MW)", now: tf === "id" ? nowB : null, zero: true },
     kpis: [
       { l: "Available at peak", v: mw(D.avail[pk]), u: "MW", s: "demand peak " + (is96 ? BL[pk] : AGG[tf].xt[pk]) },
       { l: "RE share at peak", v: reSh.toFixed(1), u: "%" },
@@ -119,7 +119,7 @@ function gNetwork(tf: TfId, is96: boolean): ModData {
   const gnaLine = dem.map(() => GNA);
   const feeders = is96 ? (tf === "da" ? "7" : "8") : tf === "wk" ? "12" : "7";
   return {
-    chart: { x, xt, lines: [{ name: "Drawal", v: dem, color: "--demand", w: 2 }, { name: "GNA limit", v: gnaLine, color: "--muted", w: 1.5, dash: "4 3" }], unit: "MW", yl: "Drawal vs GNA (MW)", now: tf === "id" ? nowB : null, zero: true },
+    chart: { x, xt, lines: [{ name: "Drawal", v: dem, color: "lg:drawal", w: 2 }, { name: "GNA limit", v: gnaLine, color: "lg:gnaLimit", w: 1.5, dash: "4 3" }], unit: "MW", yl: "Drawal vs GNA (MW)", now: tf === "id" ? nowB : null, zero: true },
     kpis: [
       { l: "GNA limit", v: mw(GNA), u: "MW" },
       { l: "Peak drawal", v: mw(dem[pk]), u: "MW", s: xt[pk] },
@@ -135,7 +135,7 @@ function gOpt(tf: TfId, is96: boolean): ModData {
   if (is96) {
     const D = dayOf(tf), o = D.o, md = minI(o.gap), ms = maxI(o.gap);
     return {
-      chart: { x: BL, xt: BLR, bars: { name: "Gap (MW)", v: o.gap, pos: "--pos", neg: "--neg" }, lines: [{ name: "Demand", v: D.dem, color: "--accent", w: 2, y2: true }], now: tf === "id" ? nowB : null, unit: "MW", yl: "Gap (MW)", y2l: "Demand (MW)", zero: true },
+      chart: { x: BL, xt: BLR, bars: { name: "Gap (MW)", v: o.gap, pos: "lg:surplus", neg: "lg:deficit" }, lines: [{ name: "Demand", v: D.dem, color: "lg:supplyDemand", w: 2, y2: true }], now: tf === "id" ? nowB : null, unit: "MW", yl: "Gap (MW)", y2l: "Demand (MW)", zero: true },
       kpis: [
         { l: "Max deficit", v: mw(-o.gap[md]), u: "MW", s: "at " + BL[md], st: "crit" },
         { l: "Max surplus", v: mw(o.gap[ms]), u: "MW", s: "at " + BL[ms], st: "ok" },
@@ -150,7 +150,7 @@ function gOpt(tf: TfId, is96: boolean): ModData {
   }
   const A = AGG[tf], md = minI(A.gap), neg = A.gap.filter((g) => g < 0);
   return {
-    chart: { x: A.x, xt: A.xt, bars: { name: "Gap (MW)", v: A.gap, pos: "--pos", neg: "--neg" }, lines: [{ name: "Demand", v: A.F, color: "--accent", w: 2, y2: true }], unit: "MW", yl: "Gap (MW)", y2l: "Demand (MW)", zero: true },
+    chart: { x: A.x, xt: A.xt, bars: { name: "Gap (MW)", v: A.gap, pos: "lg:surplus", neg: "lg:deficit" }, lines: [{ name: "Demand", v: A.F, color: "lg:supplyDemand", w: 2, y2: true }], unit: "MW", yl: "Gap (MW)", y2l: "Demand (MW)", zero: true },
     kpis: [
       { l: "Max deficit", v: mw(Math.max(0, -A.gap[md])), u: "MW", s: A.xt[md], st: A.gap[md] < 0 ? "crit" : "ok" },
       { l: "Deficit periods", v: String(neg.length), u: "of " + A.gap.length },
@@ -169,7 +169,7 @@ function gTrade(tf: TfId, is96: boolean): ModData {
     const buyMU = (sum(o.buy) * 0.25) / 1000, sellMU = (sum(o.sell) * 0.25) / 1000;
     const bc = sum(o.buy.map((b, t) => b * pr[t] * 0.25)), sr = sum(o.sell.map((s, t) => s * pr[t] * 0.25));
     return {
-      chart: { x: BL, xt: BLR, bars: { name: "Bid volume (+buy / −sell)", v: bid, pos: "--buy", neg: "--sell" }, lines: [{ name: (tf === "id" ? "RTM" : "DAM") + " forecast price", v: pr, color: "--demand", w: 2, y2: true }], now: tf === "id" ? nowB : null, unit: "MW", unit2: "₹/MWh", yl: "Bid volume (MW)", y2l: "Price (₹/MWh)", zero: true },
+      chart: { x: BL, xt: BLR, bars: { name: "Bid volume (+buy / −sell)", v: bid, pos: "lg:buy", neg: "lg:sell" }, lines: [{ name: (tf === "id" ? "RTM" : "DAM") + " forecast price", v: pr, color: "lg:forecastPrice", w: 2, y2: true }], now: tf === "id" ? nowB : null, unit: "MW", unit2: "₹/MWh", yl: "Bid volume (MW)", y2l: "Price (₹/MWh)", zero: true },
       kpis: [
         { l: "Buy volume", v: inr(buyMU, 2), u: "MU" }, { l: "Sell volume", v: inr(sellMU, 2), u: "MU" },
         { l: "Avg buy price", v: inr(bc / (buyMU * 1000 || 1), 0), u: "₹/MWh" },
@@ -186,7 +186,7 @@ function gTrade(tf: TfId, is96: boolean): ModData {
   else if (tf === "mo") { x = A.wx!; xt = A.wx!; v = A.wbuy!; p = A.wprice!; lab = "DEEP tender (MW)"; }
   else { x = A.x; xt = A.xt; v = A.gap.map((g) => Math.round(-g * (tf === "lt" ? 1 : 0.75))); p = A.price; lab = tf === "lt" ? "New PPA needed (MW)" : "DEEP tender (MW)"; }
   return {
-    chart: { x, xt, bars: { name: lab, v, pos: "--buy", neg: "--sell" }, lines: [{ name: tf === "lt" ? "Expected PPA tariff" : "Expected price", v: p, color: "--demand", w: 2, y2: true }], unit: "MW", unit2: "₹/MWh", yl: "Volume (MW)", y2l: "Price (₹/MWh)", zero: true },
+    chart: { x, xt, bars: { name: lab, v, pos: "lg:buy", neg: "lg:sell" }, lines: [{ name: tf === "lt" ? "Expected PPA tariff" : "Expected price", v: p, color: "lg:forecastPrice", w: 2, y2: true }], unit: "MW", unit2: "₹/MWh", yl: "Volume (MW)", y2l: "Price (₹/MWh)", zero: true },
     kpis: [
       { l: "Peak requirement", v: mw(Math.max(...v)), u: "MW", s: xt[maxI(v)] },
       { l: "Surplus to sell", v: mw(Math.max(0, -Math.min(...v))), u: "MW" },
@@ -208,7 +208,7 @@ function gDR(mod: ModId): ModData {
   const n = DR.nowI, a = nn(DR.act[n]), dv = ((a - DR.fc[n]) / DR.fc[n]) * 100;
   if (mod === "demand")
     return {
-      chart: { ...X, lines: [{ name: "Actual (SCADA)", v: DR.act, color: "--ink", w: 2.2 }, { name: "Forecast", v: DR.fc, color: "--demand", w: 2, dash: "4 3" }], yl: "Demand (MW)" },
+      chart: { ...X, lines: [{ name: "Actual (SCADA)", v: DR.act, color: "lg:actual", w: 2.2 }, { name: "Forecast", v: DR.fc, color: "lg:systemForecast", w: 2, dash: "4 3" }], yl: "Demand (MW)" },
       kpis: [
         { l: "Actual now", v: mw(a), u: "MW", s: pct(dv) + " vs forecast", st: Math.abs(dv) > 2 ? "warn" : "ok" },
         { l: "Ramp (last 30 min)", v: mw(a - nn(DR.act[n - 6])), u: "MW" },
@@ -219,7 +219,7 @@ function gDR(mod: ModId): ModData {
     };
   if (mod === "supply")
     return {
-      chart: { ...X, lines: [{ name: "Available (DC + RTM)", v: DR.av, color: "--pos", w: 2 }, { name: "Scheduled drawal", v: DR.sch, color: "--accent", w: 2 }, { name: "Actual drawal", v: DR.act, color: "--ink", w: 1.6, dash: "3 2" }], yl: "MW" },
+      chart: { ...X, lines: [{ name: "Available (DC + RTM)", v: DR.av, color: "lg:available", w: 2 }, { name: "Scheduled drawal", v: DR.sch, color: "lg:scheduledDrawal", w: 2 }, { name: "Actual drawal", v: DR.act, color: "lg:actualDrawal", w: 1.6, dash: "3 2" }], yl: "MW" },
       kpis: [
         { l: "Available now", v: mw(DR.av[n]), u: "MW" }, { l: "Scheduled", v: mw(DR.sch[n]), u: "MW" },
         { l: "Headroom", v: mw(DR.av[n] - a), u: "MW", st: DR.av[n] - a < 0 ? "crit" : "ok" },
@@ -232,7 +232,7 @@ function gDR(mod: ModId): ModData {
     const peak = Math.max(a, ...DR.act.filter(isN));
     const GNA = Math.round((peak * 0.97) / 100) * 100, margin = GNA - a;
     return {
-      chart: { ...X, lines: [{ name: "Drawal (SCADA)", v: DR.act, color: "--ink", w: 2.2 }, { name: "GNA limit", v: DR.act.map(() => GNA), color: "--muted", w: 1.5, dash: "4 3" }], yl: "MW" },
+      chart: { ...X, lines: [{ name: "Drawal (SCADA)", v: DR.act, color: "lg:actualDrawal", w: 2.2 }, { name: "GNA limit", v: DR.act.map(() => GNA), color: "lg:gnaLimit", w: 1.5, dash: "4 3" }], yl: "MW" },
       kpis: [
         { l: "GNA limit", v: mw(GNA), u: "MW" }, { l: "ISTS drawal", v: mw(a), u: "MW" },
         { l: "Margin", v: mw(margin), u: "MW", st: margin < 0 ? "crit" : margin < 500 ? "warn" : "ok" },
@@ -244,7 +244,7 @@ function gDR(mod: ModId): ModData {
   }
   if (mod === "opt")
     return {
-      chart: { ...X, bars: { name: "Gap = schedule − actual", v: DR.gap, pos: "--pos", neg: "--neg" }, lines: [{ name: "Actual demand", v: DR.act, color: "--accent", w: 2, y2: true }], yl: "Gap (MW)", y2l: "Demand (MW)", zero: true },
+      chart: { ...X, bars: { name: "Gap = schedule − actual", v: DR.gap, pos: "lg:belowSchedule", neg: "lg:aboveSchedule" }, lines: [{ name: "Actual demand", v: DR.act, color: "lg:actual", w: 2, y2: true }], yl: "Gap (MW)", y2l: "Demand (MW)", zero: true },
       kpis: [
         { l: "Gap now", v: mw(DR.gap[n]), u: "MW", st: DR.gap[n] < -100 ? "crit" : "ok", s: DR.gap[n] < 0 ? "over-drawal" : "under-drawal" },
         { l: "Worst next hour", v: mw(Math.min(...DR.gap.slice(n))), u: "MW" },
@@ -256,7 +256,7 @@ function gDR(mod: ModId): ModData {
     };
   if (mod === "trade")
     return {
-      chart: { ...X, bars: { name: "Curtailment achieved", v: DR.ach, pos: "--accent", neg: "--accent" }, lines: [{ name: "DR target", v: DR.tgt, color: "--warn", w: 2, dash: "4 3" }], yl: "Load shed (MW)", zero: true },
+      chart: { ...X, bars: { name: "Curtailment achieved", v: DR.ach, pos: "lg:curtailment", neg: "lg:curtailment" }, lines: [{ name: "DR target", v: DR.tgt, color: "lg:drTarget", w: 2, dash: "4 3" }], yl: "Load shed (MW)", zero: true },
       kpis: [
         { l: "DR target now", v: mw(DR.tgt[n]), u: "MW", st: DR.tgt[n] > 0 ? "warn" : "ok" },
         { l: "Achieved", v: mw(nn(DR.ach[n])), u: "MW", s: "86% compliance" },
@@ -324,8 +324,8 @@ export function getMI(tf: TfId): MIData {
   const volTxt = tf === "lt" ? inr(avg(M.mcv) / 1000, 0) + " BU/yr avg" : M.uV === "MW" ? inr(avg(M.mcv) / 1000, 1) + " GW avg" : inr(vol / (vol > 1e4 ? 1000 : 1), vol > 1e4 ? 1 : 0) + (vol > 1e4 ? " BU" : " MU");
   const r: MIData = {
     M, ratio, share, cap,
-    chart: { x: M.x, xt: M.xt, bars: { name: "Probable market volume (MCV)", v: M.mcv, pos: "--c-ipp", neg: "--c-ipp" },
-      lines: [{ name: "Price forecast (MCP)", v: M.price, color: "--demand", w: 2.2, y2: true }, { name: "P90 price", v: M.hi, color: "--demand", dash: "3 3", w: 1, y2: true }, { name: "P10 price", v: M.lo, color: "--demand", dash: "1 3", w: 1, y2: true }],
+    chart: { x: M.x, xt: M.xt, bars: { name: "Probable market volume (MCV)", v: M.mcv, pos: "lg:mcv", neg: "lg:mcv" },
+      lines: [{ name: "Price forecast (MCP)", v: M.price, color: "lg:mcp", w: 2.2, y2: true }, { name: "P90 price", v: M.hi, color: "lg:priceBand", dash: "3 3", w: 1, y2: true }, { name: "P10 price", v: M.lo, color: "lg:priceBand", dash: "1 3", w: 1, y2: true }],
       unit: M.uV, unit2: "₹/MWh", yl: "Market volume (" + M.uV + ")", y2l: "Price (₹/MWh)", zero: true, now: M.now },
     kpis: [
       { l: "Avg price (" + M.mk + ")", v: inr(avg(M.price)), u: "₹/MWh" },
@@ -392,10 +392,10 @@ export function getAna(tf: TfId): AnaData {
   const r: AnaData = {
     C, rt, var_, lf, dem,
     chart: { x: C.x, xt: C.xt,
-      layers: [...(C.dsm ? [] : [{ name: "Fixed + transmission", color: "--c-state", v: f2(C.fix) }]),
-        { name: C.dsm ? "Scheduled energy cost" : "Own generation (variable)", color: "--c-isgs", v: f2(C.own) },
-        { name: C.dsm ? "DSM / deviation charge" : "Market purchase cost", color: C.dsm ? "--neg" : "--c-ipp", v: f2(C.mkt) }],
-      lines: [{ name: "Avg cost ₹/kWh", v: f2(C.rate), color: "--demand", w: 2, y2: true }],
+      layers: [...(C.dsm ? [] : [{ name: "Fixed + transmission", color: "lg:fixedTransmission", v: f2(C.fix) }]),
+        { name: C.dsm ? "Scheduled energy cost" : "Own generation (variable)", color: "lg:ownGeneration", v: f2(C.own) },
+        { name: C.dsm ? "DSM / deviation charge" : "Market purchase cost", color: C.dsm ? "lg:dsmCharge" : "lg:marketPurchase", v: f2(C.mkt) }],
+      lines: [{ name: "Avg cost ₹/kWh", v: f2(C.rate), color: "lg:avgCost", w: 2, y2: true }],
       unit: C.unit, unit2: "₹/kWh", yl: C.ul, y2l: "₹/kWh", zero: true, now: tf === "dr" ? DR.nowI : tf === "id" ? Math.floor(nowB / 4) : null },
     kpis: [
       { l: "Avg cost of power", v: rt.toFixed(2), u: "₹/kWh", s: "ARR benchmark ₹" + ARR_RATE.toFixed(2), st: rt > ARR_RATE ? "warn" : "ok" },
@@ -419,8 +419,8 @@ export function getAna(tf: TfId): AnaData {
 export function catSplit(h: number): [string, number, string][] {
   const ev = Math.exp(-((h - 20) ** 2) / 8), day = h > 9 && h < 18 ? 1 : 0, night = h < 6 ? 1 : 0;
   const r: [string, number, string][] = [
-    ["Domestic", 30 + 14 * ev, "--c-isgs"], ["Agriculture", 16 + 10 * night + 4 * day, "--c-wind"],
-    ["Industrial", 26 + 4 * day - 4 * ev, "--c-state"], ["Commercial", 12 + 5 * day, "--c-solar"], ["Public / others", 8, "--c-ipp"],
+    ["Domestic", 30 + 14 * ev, "lg:domestic"], ["Agriculture", 16 + 10 * night + 4 * day, "lg:agriculture"],
+    ["Industrial", 26 + 4 * day - 4 * ev, "lg:industrial"], ["Commercial", 12 + 5 * day, "lg:commercial"], ["Public / others", 8, "lg:publicOthers"],
   ];
   const s = sum(r.map((x) => x[1]));
   return r.map((x) => [x[0], (x[1] / s) * 100, x[2]]);

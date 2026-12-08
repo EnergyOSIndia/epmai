@@ -30,7 +30,7 @@ export type Sub = { id: string; n: string; d: string; f: (tf: TfId) => SubVal };
 
 const nn = (v: Num) => v ?? 0;
 const tag = (t: string, st: Status): Cell => ({ tag: t, st });
-const meter = (v: number, t: number): Viz => ({ kind: "meter", pct: Math.min(100, (v / t) * 60), color: v > t ? "--warn" : "--pos", marker: 60 });
+const meter = (v: number, t: number): Viz => ({ kind: "meter", pct: Math.min(100, (v / t) * 60), color: v > t ? "lg:statusWatch" : "lg:statusGood", marker: 60 });
 const spark = (lines: { v: Num[]; color: string; dash?: string }[], zero = false): Viz => ({
   kind: "spark", spec: { x: lines[0].v.map((_, i) => String(i)), lines: lines.map((l, i) => ({ name: String(i), ...l })), zero },
 });
@@ -41,9 +41,9 @@ const mapeFor = (tf: TfId) => (tf === "id" ? todayMape() : MPS[tfIdx(tf)]);
 
 /* ---------- detail metrics per module ---------- */
 const VENUES: Record<TfId, [string, number, string][]> = {
-  dr: [["AMI feeder control", 100, "--accent"]], id: [["IEX", 86, "--c-isgs"], ["PXIL", 8, "--c-wind"], ["HPX", 6, "--c-solar"]],
-  da: [["IEX", 88, "--c-isgs"], ["PXIL", 7, "--c-wind"], ["HPX", 5, "--c-solar"]], wk: [["IEX TAM", 70, "--c-isgs"], ["PXIL TAM", 30, "--c-wind"]],
-  mo: [["DEEP", 100, "--c-ipp"]], yr: [["DEEP", 80, "--c-ipp"], ["Banking", 20, "--c-hydro"]], lt: [["TBCB PPA", 65, "--c-ipp"], ["Bilateral", 35, "--c-state"]],
+  dr: [["AMI feeder control", 100, "lg:amiFeeder"]], id: [["IEX", 86, "lg:iex"], ["PXIL", 8, "lg:pxil"], ["HPX", 6, "lg:hpx"]],
+  da: [["IEX", 88, "lg:iex"], ["PXIL", 7, "lg:pxil"], ["HPX", 5, "lg:hpx"]], wk: [["IEX TAM", 70, "lg:iex"], ["PXIL TAM", 30, "lg:pxil"]],
+  mo: [["DEEP", 100, "lg:deep"]], yr: [["DEEP", 80, "lg:deep"], ["Banking", 20, "lg:banking"]], lt: [["TBCB PPA", 65, "lg:tbcbPpa"], ["Bilateral", 35, "lg:bilateral"]],
 };
 const OUT: Record<TfId, [number, string, Status]> = {
   dr: [250, "TPS-2 U3 forced", "crit"], id: [250, "TPS-2 U3 forced since 14:30", "crit"], da: [250, "TPS-2 U3 back by 10:00", "warn"],
@@ -128,7 +128,7 @@ export const SUBS: Record<ModId, Sub[]> = {
       else if (is96f(tf)) { const D = dayOf(tf); so = D.solar; wi = D.wind; hy = D.hydro; }
       else { const A = AGG[tf]; so = A.layers[5]; wi = A.layers[4]; hy = A.layers[3]; }
       const re = so.map((v, i) => v + wi[i] + hy[i]);
-      return { big: mw(Math.max(...re)), u: "MW max RE", viz: spark([{ v: so, color: "--c-solar" }, { v: wi, color: "--c-wind" }, { v: hy, color: "--c-hydro" }], true), sub: "Solar " + mw(Math.max(...so)) + " · Wind " + mw(Math.max(...wi)) };
+      return { big: mw(Math.max(...re)), u: "MW max RE", viz: spark([{ v: so, color: "lg:solar" }, { v: wi, color: "lg:windGen" }, { v: hy, color: "lg:hydro" }], true), sub: "Solar " + mw(Math.max(...so)) + " · Wind " + mw(Math.max(...wi)) };
     } },
     { id: "supply_mgmt", n: "Supply management", d: "Reserve margin, spinning reserve & unit commitment", f: (tf) => {
       const d: Record<TfId, SubVal> = {
@@ -144,7 +144,7 @@ export const SUBS: Record<ModId, Sub[]> = {
     } },
     { id: "conv", n: "Thermal & central (ISGS)", d: "State, ISGS and IPP at peak", f: (tf) => {
       const S = tf === "dr" || is96f(tf) ? (tf === "da" ? TOM : TODAY) : AGG[tf], i = pkI(tf), L = [0, 1, 2].map((k) => S.layers[k][i]);
-      return { big: mw(sum(L)), u: "MW", viz: { kind: "stack", parts: [{ n: "State", v: L[0], c: "--c-state" }, { n: "ISGS", v: L[1], c: "--c-isgs" }, { n: "IPP", v: L[2], c: "--c-ipp" }] }, sub: "State " + mw(L[0]) + " · ISGS " + mw(L[1]) + " · IPP " + mw(L[2]) };
+      return { big: mw(sum(L)), u: "MW", viz: { kind: "stack", parts: [{ n: "State", v: L[0], c: "lg:stateThermal" }, { n: "ISGS", v: L[1], c: "lg:isgs" }, { n: "IPP", v: L[2], c: "lg:ipp" }] }, sub: "State " + mw(L[0]) + " · ISGS " + mw(L[1]) + " · IPP " + mw(L[2]) };
     } },
     { id: "out", n: "Outages & derating", d: "Forced and planned", f: (tf) => {
       const O = OUT[tf];
@@ -229,13 +229,13 @@ export const SUBS: Record<ModId, Sub[]> = {
       else { const A = AGG[tf]; a = A.gap.map((g) => Math.abs(g) * ptH[tf] * (g < 0 ? 320 : 180)); }
       let c = 0;
       const cum = a.map((v) => (c += v)), [v, u] = money(c);
-      return { big: v, u, viz: spark([{ v: cum, color: "--pos" }], true), sub: tf === "dr" ? "DSM charges avoided" : is96f(tf) ? "Running total through the day" : "Est. hedge + surplus sale" };
+      return { big: v, u, viz: spark([{ v: cum, color: "lg:saving" }], true), sub: tf === "dr" ? "DSM charges avoided" : is96f(tf) ? "Running total through the day" : "Est. hedge + surplus sale" };
     } },
   ],
   trade: [
     { id: "px", n: "Price forecast", d: "Expected clearing price", f: (tf) => {
       const c = G("trade", tf).chart!, v = tradePrice(tf), pi = maxI(v);
-      return { big: inr(avg(v)), u: "₹/MWh avg", viz: spark([{ v, color: "--demand" }]), sub: "Peak ₹" + inr(v[pi]) + (tf === "dr" ? " · RTM" : is96f(tf) ? " at " + BL[pi] : " · " + c.x[pi]) };
+      return { big: inr(avg(v)), u: "₹/MWh avg", viz: spark([{ v, color: "lg:forecastPrice" }]), sub: "Peak ₹" + inr(v[pi]) + (tf === "dr" ? " · RTM" : is96f(tf) ? " at " + BL[pi] : " · " + c.x[pi]) };
     } },
     { id: "venue", n: "Exchange / venue", d: "Where volume is placed", f: (tf) => {
       const V = VENUES[tf];
@@ -263,10 +263,10 @@ export const SUBS: Record<ModId, Sub[]> = {
   mi: [
     { id: "mcp", n: "Price forecast band", d: "MCP with P10–P90", f: (tf) => {
       const M = getMI(tf).M;
-      return { big: inr(avg(M.price)), u: "₹/MWh avg", viz: spark([{ v: M.hi, color: "--demand", dash: "2 2" }, { v: M.price, color: "--demand" }, { v: M.lo, color: "--demand", dash: "2 2" }]), sub: "Range ₹" + inr(Math.min(...M.lo)) + "–" + inr(Math.max(...M.hi)) };
+      return { big: inr(avg(M.price)), u: "₹/MWh avg", viz: spark([{ v: M.hi, color: "lg:priceBand", dash: "2 2" }, { v: M.price, color: "lg:mcp" }, { v: M.lo, color: "lg:priceBand", dash: "2 2" }]), sub: "Range ₹" + inr(Math.min(...M.lo)) + "–" + inr(Math.max(...M.hi)) };
     } },
     { id: "mcv", n: "Probable market volume", d: "Expected cleared volume", f: (tf) => {
-      const M = getMI(tf).M, viz: Viz = { kind: "spark", spec: { x: M.x, bars: { name: "MCV", v: M.mcv, pos: "--c-ipp", neg: "--c-ipp" }, zero: true } };
+      const M = getMI(tf).M, viz: Viz = { kind: "spark", spec: { x: M.x, bars: { name: "MCV", v: M.mcv, pos: "lg:mcv", neg: "lg:mcv" }, zero: true } };
       if (tf === "lt") return { big: inr(avg(M.mcv) / 1000, 0), u: "BU/yr avg", viz, sub: M.x[9] + ": " + inr(M.mcv[9] / 1000, 0) + " BU" };
       const s = sum(M.mcv);
       return { big: M.uV === "MW" ? inr(avg(M.mcv) / 1000, 1) : inr(s / (s > 1e4 ? 1000 : 1), s > 1e4 ? 1 : 0), u: M.uV === "MW" ? "GW avg" : s > 1e4 ? "BU" : "MU", viz, sub: "Peak " + inr(Math.max(...M.mcv)) + " " + M.uV };
@@ -296,11 +296,11 @@ export const SUBS: Record<ModId, Sub[]> = {
   analytics: [
     { id: "lf", n: "Load factor & peak ratio", d: "Shape of the load curve", f: (tf) => {
       const a = getAna(tf), d = [...a.dem].sort((p, q) => q - p);
-      return { big: a.lf.toFixed(1), u: "% load factor", viz: spark([{ v: d, color: "--accent" }]), sub: "Peak ÷ average " + (100 / a.lf).toFixed(2) + "×" };
+      return { big: a.lf.toFixed(1), u: "% load factor", viz: spark([{ v: d, color: "lg:supplyDemand" }]), sub: "Peak ÷ average " + (100 / a.lf).toFixed(2) + "×" };
     } },
     { id: "rate", n: "Cost per kWh trend", d: "Average landed cost", f: (tf) => {
       const a = getAna(tf);
-      return { big: a.rt.toFixed(2), u: "₹/kWh", viz: spark([{ v: a.C.rate, color: "--demand" }, { v: a.C.rate.map(() => ARR_RATE), color: "--muted", dash: "3 3" }]), sub: "Dashed line: ARR ₹" + ARR_RATE.toFixed(2) };
+      return { big: a.rt.toFixed(2), u: "₹/kWh", viz: spark([{ v: a.C.rate, color: "lg:avgCost" }, { v: a.C.rate.map(() => ARR_RATE), color: "lg:arr", dash: "3 3" }]), sub: "Dashed line: ARR ₹" + ARR_RATE.toFixed(2) };
     } },
     { id: "err", n: "Forecast error distribution", d: "Share of periods by error size", f: (tf) => {
       const m = MPS[tfIdx(tf)], b = [Math.max(5, 60 - m * 7), 28, Math.min(30, 6 + m * 3), Math.min(25, 2 + m * 2), Math.max(1, m * 1.5 - 2)], s = sum(b), v = b.map((x) => (x / s) * 100);
@@ -308,7 +308,7 @@ export const SUBS: Record<ModId, Sub[]> = {
     } },
     { id: "var", n: "Variance vs plan (ARR)", d: "Cost rate vs approved rate", f: (tf) => {
       const a = getAna(tf);
-      return { big: pct(a.var_), u: "", tag: a.var_ > 2 ? ["Over", "crit"] : a.var_ > 0 ? ["Watch", "warn"] : ["Under", "ok"], viz: { kind: "meter", pct: Math.min(100, Math.abs(a.var_) * 8), color: a.var_ > 0 ? "--neg" : "--pos" }, sub: "₹" + a.rt.toFixed(2) + " vs ₹" + ARR_RATE.toFixed(2) + "/kWh" };
+      return { big: pct(a.var_), u: "", tag: a.var_ > 2 ? ["Over", "crit"] : a.var_ > 0 ? ["Watch", "warn"] : ["Under", "ok"], viz: { kind: "meter", pct: Math.min(100, Math.abs(a.var_) * 8), color: a.var_ > 0 ? "lg:statusBad" : "lg:statusGood" }, sub: "₹" + a.rt.toFixed(2) + " vs ₹" + ARR_RATE.toFixed(2) + "/kWh" };
     } },
     { id: "anom", n: "Anomalies detected", d: "Exceptions flagged by AI", f: (tf) => {
       const A: Record<TfId, [number, string, Status]> = {
@@ -326,7 +326,7 @@ export function det(mod: ModId, tf: TfId, id: string): Block | null {
   const ti = tfIdx(tf), pk = peakMW(tf), i = pkI(tf), D = tf === "da" ? TOM : TODAY, A = AGG[tf];
   switch (mod + "." + id) {
     case "demand.acc":
-      return { kind: "hbars", title: "Accuracy across horizons (MAPE / target)", items: TFS.map((t, k) => ({ n: t.name, v: mapeFor(t.id), lab: mapeFor(t.id).toFixed(1) + "% / " + TGT[k] + "%", c: k === ti ? "--accent" : "--c-state" })) };
+      return { kind: "hbars", title: "Accuracy across horizons (MAPE / target)", items: TFS.map((t, k) => ({ n: t.name, v: mapeFor(t.id), lab: mapeFor(t.id).toFixed(1) + "% / " + TGT[k] + "%", c: k === ti ? "lg:highlighted" : "lg:otherItems" })) };
     case "demand.zone":
       return tbl(["Zone", "Demand (MW)", "Share"], zoneSplit(pk).map((z) => [z.n, mw(z.v), ((z.v / pk) * 100).toFixed(0) + "%"]));
     case "demand.cat": {
@@ -526,7 +526,7 @@ export function lensLine(l: LensId, tf: TfId, mod: ModId): string {
 export const lensReports = (mod: ModId) => REPORTS.filter((r) => LENS_REPORTS[mod].includes(r.id));
 export function analysisBlocks(tf: TfId): Block[] {
   return [
-    { kind: "hbars", title: "Forecast accuracy by horizon (MAPE)", items: TFS.map((t, k) => ({ n: t.name, v: MPS[k], lab: MPS[k].toFixed(1) + "%", c: t.id === tf ? "--accent" : "--c-state" })) },
+    { kind: "hbars", title: "Forecast accuracy by horizon (MAPE)", items: TFS.map((t, k) => ({ n: t.name, v: MPS[k], lab: MPS[k].toFixed(1) + "%", c: t.id === tf ? "lg:highlighted" : "lg:otherItems" })) },
     { kind: "hbars", title: "What drives demand", unit: "%", items: [{ n: "Temperature", v: 38 }, { n: "Time of day", v: 22 }, { n: "Humidity", v: 12 }, { n: "Day type / holiday", v: 11 }, { n: "Agri supply roster", v: 9 }, { n: "Rainfall", v: 8 }] },
   ];
 }
@@ -549,7 +549,7 @@ export function contextBlocks(mod: ModId, tf: TfId): Block[] {
     ];
   if (mod === "opt") {
     const ap = avg(D.price);
-    return [{ kind: "hbars", title: "Merit order (variable cost)", note: "Cheapest runs first. Red bars cost more than the average market price (₹" + inr(ap) + "/MWh) and are replaced by market purchase.", items: [...PLANTS].sort((a, b) => a.vc - b.vc).map((p) => ({ n: p.name, v: p.vc, lab: "₹" + inr(p.vc), c: p.vc > ap ? "--neg" : "--c-isgs" })) }];
+    return [{ kind: "hbars", title: "Merit order (variable cost)", note: "Cheapest runs first. Red bars cost more than the average market price (₹" + inr(ap) + "/MWh) and are replaced by market purchase.", items: [...PLANTS].sort((a, b) => a.vc - b.vc).map((p) => ({ n: p.name, v: p.vc, lab: "₹" + inr(p.vc), c: p.vc > ap ? "lg:statusBad" : "lg:barDefault" })) }];
   }
   if (mod === "trade")
     return [tbl(["Market desk", MARKET[tf]], [
@@ -559,7 +559,7 @@ export function contextBlocks(mod: ModId, tf: TfId): Block[] {
   if (mod === "mi") {
     const M = getMI(tf).M, top = M.price.map((p, k) => [p, k] as [number, number]).sort((a, b) => b[0] - a[0]).slice(0, 4);
     return [
-      { kind: "hbars", title: "Exchange share · " + M.mk, items: [{ n: "IEX", v: 88, lab: "88%", c: "--c-isgs" }, { n: "PXIL", v: 7, lab: "7%", c: "--c-wind" }, { n: "HPX", v: 5, lab: "5%", c: "--c-solar" }] },
+      { kind: "hbars", title: "Exchange share · " + M.mk, items: [{ n: "IEX", v: 88, lab: "88%", c: "lg:iex" }, { n: "PXIL", v: 7, lab: "7%", c: "lg:pxil" }, { n: "HPX", v: 5, lab: "5%", c: "lg:hpx" }] },
       tbl(["Highest-price periods", "₹/MWh", "Volume"], top.map(([p, k]) => [M.xt[k], "₹" + inr(p), inr(M.mcv[k]) + " " + M.uV])),
       tbl(["Market driver", "Outlook"], [["All-India demand", tf === "lt" ? "+6.5%/yr" : "+4.2% YoY"], ["Solar sell bids (midday)", "High"], ["Coal stock at plants", "14 days"], ["Hydro reservoir", "+8% vs normal"], ["Price cap", "₹10,000/MWh"]]),
     ];
@@ -569,7 +569,7 @@ export function contextBlocks(mod: ModId, tf: TfId): Block[] {
     const d = [...a.dem].sort((p, q) => q - p);
     return [
       { kind: "chart", title: "Load duration curve", note: "Demand sorted high to low · load factor " + a.lf.toFixed(1) + "%", h: 180,
-        spec: { x: d.map((_, k) => Math.round((k / d.length) * 100) + "%"), xt: d.map((_, k) => "Exceeded " + Math.round((k / d.length) * 100) + "% of time"), lines: [{ name: "Demand", v: d, color: "--accent", w: 2 }], unit: "MW", yl: "MW" } },
+        spec: { x: d.map((_, k) => Math.round((k / d.length) * 100) + "%"), xt: d.map((_, k) => "Exceeded " + Math.round((k / d.length) * 100) + "% of time"), lines: [{ name: "Demand", v: d, color: "lg:supplyDemand", w: 2 }], unit: "MW", yl: "MW" } },
       tbl(["Insight", "Value"], [...top.map(([r, k], j) => [(j === 0 ? "Costliest: " : "Next: ") + C.xt[k], "₹" + r.toFixed(2) + "/kWh"] as Cell[]), ["Variance vs ARR rate", pct(a.var_)], ["Peak ÷ average demand", (100 / a.lf).toFixed(2) + "×"]]),
     ];
   }
@@ -586,14 +586,14 @@ function subSeries(tf: TfId, i: number, val: number): ChartSpec {
   if (tf === "wk" || tf === "mo") {
     const pk = Math.max(...DEM), f = tf === "wk" ? Math.max(...WK.F.slice(Math.floor(i / 24) * 24, Math.floor(i / 24) * 24 + 24)) / pk : val / pk;
     const v = DEM.map((d) => Math.round(d * f));
-    return { x: BL, xt: BLR, lines: [{ name: "Demand", v, color: "--demand", w: 2 }], band: { lo: v.map((x) => x * 0.96), hi: v.map((x) => x * 1.04), name: "Range" }, unit: "MW", yl: "MW" };
+    return { x: BL, xt: BLR, lines: [{ name: "Demand", v, color: "lg:supplyDemand", w: 2 }], band: { lo: v.map((x) => x * 0.96), hi: v.map((x) => x * 1.04), name: "Range" }, unit: "MW", yl: "MW" };
   }
   if (tf === "yr") {
     const nz = smooth(30, i * 13, 0.04, 2), v = nz.map((z, d) => Math.round(val * (0.94 + z) * (d % 7 === 6 ? 0.93 : 1)));
-    return { x: v.map((_, d) => String(d + 1)), lines: [{ name: "Daily peak", v, color: "--demand", w: 2 }], unit: "MW", yl: "MW" };
+    return { x: v.map((_, d) => String(d + 1)), lines: [{ name: "Daily peak", v, color: "lg:systemForecast", w: 2 }], unit: "MW", yl: "MW" };
   }
   const v = SEASON.map((s) => Math.round((val * s) / 1.15));
-  return { x: ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"], lines: [{ name: "Monthly peak", v: [3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2].map((k) => v[k]), color: "--demand", w: 2 }], unit: "MW", yl: "MW" };
+  return { x: ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"], lines: [{ name: "Monthly peak", v: [3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2].map((k) => v[k]), color: "lg:systemForecast", w: 2 }], unit: "MW", yl: "MW" };
 }
 export type Drill = { label: string; blocks: Block[]; bid?: { side: "Buy" | "Sell" } };
 export function drill(mod: ModId, tf: TfId, i: number): Drill {
@@ -656,20 +656,20 @@ export function drill(mod: ModId, tf: TfId, i: number): Drill {
     const M = getMI(tf).M, r = M.buyB[i] / M.sellB[i];
     const imp = (d: number) => Math.min(10000, M.price[i] * (1 + (d / (M.mcv[i] * (M.uV === "MW" ? 1 : 40))) * 0.9 * r));
     B.push({ kind: "stats", items: [stat("MCP forecast", "₹" + inr(M.price[i])), stat("P10–P90", "₹" + inr(M.lo[i]) + "–" + inr(M.hi[i])), stat("Probable MCV", inr(M.mcv[i]) + " " + M.uV), stat("Buy ÷ sell", r.toFixed(2) + "×"), stat("Our requirement", inr(+M.own[i], M.uV === "MW" ? 0 : 1) + " " + M.uV)] });
-    B.push({ kind: "hbars", title: "Bid stack at the exchange", unit: M.uV, items: [{ n: "Buy bids", v: M.buyB[i], c: "--buy" }, { n: "Sell bids", v: M.sellB[i], c: "--sell" }, { n: "Cleared (MCV)", v: M.mcv[i], c: "--c-ipp" }] });
-    B.push({ kind: "hbars", title: "Price impact of our bid", note: "Estimated MCP if we add extra buy volume in this period", items: [0, 250, 500, 1000].map((d) => ({ n: "+" + d + " MW", v: imp(d), lab: "₹" + inr(imp(d)), c: d ? "--demand" : "--c-state" })) });
+    B.push({ kind: "hbars", title: "Bid stack at the exchange", unit: M.uV, items: [{ n: "Buy bids", v: M.buyB[i], c: "lg:buy" }, { n: "Sell bids", v: M.sellB[i], c: "lg:sell" }, { n: "Cleared (MCV)", v: M.mcv[i], c: "lg:mcv" }] });
+    B.push({ kind: "hbars", title: "Price impact of our bid", note: "Estimated MCP if we add extra buy volume in this period", items: [0, 250, 500, 1000].map((d) => ({ n: "+" + d + " MW", v: imp(d), lab: "₹" + inr(imp(d)), c: d ? "lg:highlighted" : "lg:otherItems" })) });
     B.push({ kind: "text", title: "Suggested approach", text: M.price[i] >= 8000 ? "High-price period: limit exposure, use demand response or own ramp-up, and bid at P50 with a price ceiling." : M.price[i] <= 3500 ? "Low-price period: buy more here and back down costly plants; consider charging storage." : "Normal period: bid the portfolio at forecast price plus a ₹50 buffer." });
   } else if (mod === "analytics") {
     const C = getAna(tf).C, u = C.unit, net = C.own[i] + C.mkt[i] + C.fix[i] - C.sell[i], big = C.en[i] > 1e4;
     B.push({ kind: "stats", items: [stat("Net cost", inr(net, 2) + " " + u), stat("Avg cost", "₹" + C.rate[i].toFixed(2) + "/kWh"), stat("Energy", inr(C.en[i] / (big ? 1000 : 1), big ? 1 : 0) + (big ? " MU" : " MWh")), stat("vs ARR", pct((C.rate[i] / ARR_RATE - 1) * 100))] });
-    B.push({ kind: "hbars", title: "Cost components", items: [...(C.dsm ? [] : [{ n: "Fixed + transmission", v: C.fix[i], lab: inr(C.fix[i], 2) + " " + u, c: "--c-state" }]), { n: "Own generation", v: C.own[i], lab: inr(C.own[i], 2) + " " + u, c: "--c-isgs" }, { n: C.dsm ? "DSM charge" : "Market purchase", v: C.mkt[i], lab: inr(C.mkt[i], 2) + " " + u, c: C.dsm ? "--neg" : "--c-ipp" }, { n: "Sale revenue (credit)", v: C.sell[i], lab: "−" + inr(C.sell[i], 2) + " " + u, c: "--pos" }] });
+    B.push({ kind: "hbars", title: "Cost components", items: [...(C.dsm ? [] : [{ n: "Fixed + transmission", v: C.fix[i], lab: inr(C.fix[i], 2) + " " + u, c: "lg:fixedTransmission" }]), { n: "Own generation", v: C.own[i], lab: inr(C.own[i], 2) + " " + u, c: "lg:ownGeneration" }, { n: C.dsm ? "DSM charge" : "Market purchase", v: C.mkt[i], lab: inr(C.mkt[i], 2) + " " + u, c: C.dsm ? "lg:dsmCharge" : "lg:marketPurchase" }, { n: "Sale revenue (credit)", v: C.sell[i], lab: "−" + inr(C.sell[i], 2) + " " + u, c: "lg:saleRevenue" }] });
     B.push({ kind: "hbars", title: "Cost drivers", unit: "%", items: [{ n: "Fuel / variable cost", v: 46 }, { n: "Market price level", v: 24 }, { n: "Demand level", v: 15 }, { n: "RE availability", v: 9 }, { n: "Outages", v: 6 }] });
-    B.push({ kind: "chart", title: "Compare with other periods", h: 190, spec: { x: C.x, xt: C.xt, bars: { name: "₹/kWh", v: C.rate.map((v) => +v.toFixed(2)), pos: "--c-state", neg: "--c-state" }, lines: [{ name: "ARR rate", v: C.x.map(() => ARR_RATE), color: "--demand", dash: "4 3", w: 1.4 }], unit: "₹/kWh", yl: "₹/kWh", zero: true } });
+    B.push({ kind: "chart", title: "Compare with other periods", h: 190, spec: { x: C.x, xt: C.xt, bars: { name: "₹/kWh", v: C.rate.map((v) => +v.toFixed(2)), pos: "lg:avgCost", neg: "lg:avgCost" }, lines: [{ name: "ARR rate", v: C.x.map(() => ARR_RATE), color: "lg:arr", dash: "4 3", w: 1.4 }], unit: "₹/kWh", yl: "₹/kWh", zero: true } });
   } else if (mod === "trade") {
     const b = c.bars!.v[i] as number, p = c.lines![0].v[i] as number, side = b >= 0 ? "Buy" : "Sell", bp = b >= 0 ? p + 50 : p - 50;
     B.push({ kind: "stats", items: [stat("Side", side), stat("Volume", mw(Math.abs(b)) + " MW"), stat("Forecast price", "₹" + inr(p)), stat("Bid price", "₹" + inr(bp)), stat("Value", crore(Math.abs(b) * (is96 ? 0.25 : tf === "wk" ? 24 : tf === "lt" ? 8760 * 0.25 : 168) * bp))] });
     B.push(tbl(["Bid ticket · " + MARKET[tf], ""], [["Period", label], ["Bid volume", inr(b) + " MW"], ["Buffer price", "₹50/MWh"], ["Forceful " + side.toLowerCase(), "No"], ["(N−1) quantum", "0"], ["Min sell price", b < 0 ? "₹" + inr(3150) : "—"]]));
-    B.push({ kind: "hbars", title: "Price sensitivity", unit: "MW", items: [-10, -5, 0, 5, 10].map((d) => ({ n: "Price " + (d > 0 ? "+" : "") + d + "%", v: Math.abs(b) * (1 - (d / 100) * (b >= 0 ? 0.8 : -0.8)), c: d === 0 ? "--accent" : "--c-state" })) });
+    B.push({ kind: "hbars", title: "Price sensitivity", unit: "MW", items: [-10, -5, 0, 5, 10].map((d) => ({ n: "Price " + (d > 0 ? "+" : "") + d + "%", v: Math.abs(b) * (1 - (d / 100) * (b >= 0 ? 0.8 : -0.8)), c: d === 0 ? "lg:highlighted" : "lg:otherItems" })) });
     return { label, blocks: B, bid: { side } };
   }
   return { label, blocks: B };
@@ -682,21 +682,21 @@ export function repChart(id: string, tf: TfId): ChartSpec | null {
   if (id === "tp") {
     if (is96f(t)) {
       const D = dayOf(t), v = Array.from({ length: 24 }, (_, h) => Math.round(sum(D.o.bcost.slice(h * 4, h * 4 + 4)) - sum(D.o.ocost.slice(h * 4, h * 4 + 4))));
-      return { x: v.map((_, h) => String(h).padStart(2, "0") + ":00"), bars: { name: "Profit / saving (₹)", v, pos: "--pos", neg: "--neg" }, unit: "₹", yl: "₹ per hour", zero: true };
+      return { x: v.map((_, h) => String(h).padStart(2, "0") + ":00"), bars: { name: "Profit / saving (₹)", v, pos: "lg:saving", neg: "lg:loss" }, unit: "₹", yl: "₹ per hour", zero: true };
     }
     const A = AGG[t], v = A.gap.map((g, k) => Math.round(Math.abs(g) * (g > 0 ? 120 : 60) * (k % 3 ? 1 : 0.6)));
-    return { x: A.x, xt: A.xt, bars: { name: "Saving (₹ '000)", v, pos: "--pos", neg: "--neg" }, unit: "₹ '000", zero: true };
+    return { x: A.x, xt: A.xt, bars: { name: "Saving (₹ '000)", v, pos: "lg:saving", neg: "lg:loss" }, unit: "₹ '000", zero: true };
   }
   if (id === "re") {
     if (is96f(t)) {
       const D = dayOf(t), n = smooth(96, 5, 0.06, 3);
-      return { x: BL, xt: BLR, lines: [{ name: "Solar forecast", v: D.solar, color: "--c-solar", w: 2 }, { name: "Solar actual", v: D.solar.map((s, k) => (t === "id" && k <= nowB ? Math.round(s * (1 + n[k])) : null)), color: "--ink", w: 1.4, dash: "3 2" }, { name: "Wind forecast", v: D.wind, color: "--c-wind", w: 2 }], unit: "MW", yl: "MW", zero: true };
+      return { x: BL, xt: BLR, lines: [{ name: "Solar forecast", v: D.solar, color: "lg:solar", w: 2 }, { name: "Solar actual", v: D.solar.map((s, k) => (t === "id" && k <= nowB ? Math.round(s * (1 + n[k])) : null)), color: "lg:actual", w: 1.4, dash: "3 2" }, { name: "Wind forecast", v: D.wind, color: "lg:windGen", w: 2 }], unit: "MW", yl: "MW", zero: true };
     }
     const A = AGG[t];
-    return { x: A.x, xt: A.xt, lines: [{ name: "Solar", v: A.layers[5], color: "--c-solar", w: 2 }, { name: "Wind", v: A.layers[4], color: "--c-wind", w: 2 }], unit: "MW", yl: "MW", zero: true };
+    return { x: A.x, xt: A.xt, lines: [{ name: "Solar", v: A.layers[5], color: "lg:solar", w: 2 }, { name: "Wind generation", v: A.layers[4], color: "lg:windGen", w: 2 }], unit: "MW", yl: "MW", zero: true };
   }
   if (id === "dsm")
-    return { x: DR.x, xt: DR.xt, bars: { name: "Deviation (actual − schedule)", v: DR.dev, pos: "--neg", neg: "--pos" }, lines: [{ name: "+150 MW band", v: DR.x.map(() => 150), color: "--warn", dash: "4 3", w: 1.4 }, { name: "−150 MW band", v: DR.x.map(() => -150), color: "--warn", dash: "4 3", w: 1.4 }], unit: "MW", yl: "Deviation (MW)", zero: true, now: DR.nowI };
+    return { x: DR.x, xt: DR.xt, bars: { name: "Deviation (actual − schedule)", v: DR.dev, pos: "lg:aboveSchedule", neg: "lg:belowSchedule" }, lines: [{ name: "+150 MW band", v: DR.x.map(() => 150), color: "lg:dsmBand", dash: "4 3", w: 1.4 }, { name: "−150 MW band", v: DR.x.map(() => -150), color: "lg:dsmBand", dash: "4 3", w: 1.4 }], unit: "MW", yl: "Deviation (MW)", zero: true, now: DR.nowI };
   if (id === "drc") return G("trade", "dr").chart ?? null;
   return null;
 }
@@ -717,7 +717,7 @@ export function reportBlocks(id: string, tf: TfId): Block[] {
     ["BARH U2", "800 (share 180)", tag("Planned", "warn"), dLabel(addDays(NOW, 21)), dLabel(addDays(NOW, 26))],
     ["FARAKKA U4", "120", tag("Partial", "info"), "Yesterday 22:10", "Today 20:00"]]));
   if (id === "sh") B.push(tbl(["Shift", "Hours", "MAPE", "Max deviation", "DSM (₹ L)", "Bids"], [["A", "06–14", "2.1%", "182 MW", "1.2", "14"], ["B", "14–22", "2.9%", "241 MW", "2.6", "19"], ["C", "22–06", "1.7%", "96 MW", "0.4", "6"]]));
-  if (id === "plf") B.push({ kind: "hbars", items: PLANTS.slice(0, 10).map((p, k) => { const v = [88, 86, 79, 74, 68, 61, 55, 52, 47, 39][k]; return { n: p.name, v, lab: v + "%", c: k < 4 ? "--pos" : k < 7 ? "--c-isgs" : "--warn" }; }) });
+  if (id === "plf") B.push({ kind: "hbars", items: PLANTS.slice(0, 10).map((p, k) => { const v = [88, 86, 79, 74, 68, 61, 55, 52, 47, 39][k]; return { n: p.name, v, lab: v + "%", c: k < 4 ? "lg:statusGood" : k < 7 ? "lg:barDefault" : "lg:statusWatch" }; }) });
   return B;
 }
 export { tfName };

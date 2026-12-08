@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Chart, type ChartOptions } from "@highcharts/react";
+import type { ChartOptions } from "@highcharts/react";
+import { Chart } from "@/components/chart/HChart";
 import { dayChartOptions } from "./DayChartCard";
 import { SharedLegend, type LegendEntry } from "./SharedLegend";
 import {

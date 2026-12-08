@@ -37,7 +37,7 @@ export function Spark({ spec, height = 44, className }: { spec: ChartSpec; heigh
     let d = "M" + X(0) + "," + Y(spec.band.hi[0]);
     for (let i = 1; i < n; i++) d += "L" + X(i) + "," + Y(spec.band.hi[i]);
     for (let i = n - 1; i >= 0; i--) d += "L" + X(i) + "," + Y(spec.band.lo[i]);
-    parts.push(<path key="band" d={d + "Z"} fill={cv("--demand")} opacity={0.15} />);
+    parts.push(<path key="band" d={d + "Z"} fill={cv("lg:forecastBand")} opacity={0.3} />);
   }
   if (spec.bars) {
     const w = Math.max(1, st * 0.8), y0 = Y(0);

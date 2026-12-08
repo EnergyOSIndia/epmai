@@ -18,6 +18,7 @@ import { niceStep, linePath, areaPath, singleStats as sStats, type Geom } from "
 import { blockTime as bt } from "@/lib/blocks";
 import { KpiStrip } from "@/components/KpiStrip";
 import { cssv, fmt, kf, stacks, fillToZero, tail, calcBoxStats, type SeasonDef, seasonMonths, seasonOf, SEASONS_DEF, hx, cvFallback } from "./demandCalendar/helpers";
+import { lg } from "@/theme/legendColors";
 import "./DemandCalendar.css";
 
 /** Year view fed by the demand API: seasons from `period/season-by-date`, and the opened
@@ -576,7 +577,7 @@ function Legend({ mode, isSingle, isSur, names, off, toggleOff, demOn, setDemOn,
   if (isSingle) {
     const inf = srcInfo();
     const label = mode === "dem" ? "Demand met, MW" : inf.name + ", MW";
-    const fill = mode === "dem" ? cssv("--dc-sur") : inf.fill;
+    const fill = mode === "dem" ? lg("demandMet") : inf.fill;
     return <ul className="dc-legend"><li><button aria-pressed="true" disabled><span className="dc-sw" style={{ background: fill }} />{label}</button></li></ul>;
   }
   if (isSur) {
@@ -832,7 +833,7 @@ function DayCell({ D, i, d, wrapped, weekend, monIdx, mode, view, off, demOn, sr
   }
 
   if (isSingle && single) {
-    const inf = mode === "dem" ? { fill: cssv("--dc-sur"), op: 0.28, line: cssv("--dc-text") } : srcInfo();
+    const inf = mode === "dem" ? { fill: lg("demandMet"), op: 0.28, line: lg("supplyDemand") } : srcInfo();
     body.push(<path key="ar" d={fillToZero(single, g)} fill={inf.fill} fillOpacity={inf.op} />);
     body.push(<path key="ln" d={linePath(single, g)} fill="none" stroke={inf.line} strokeWidth={1.2} strokeLinejoin="round" />);
   } else if (isSur) {
@@ -852,7 +853,7 @@ function DayCell({ D, i, d, wrapped, weekend, monIdx, mode, view, off, demOn, sr
       if (q[1].every((v, b) => v === q[0][b])) return;
       body.push(<path key={"q" + k + qi} d={areaPath(q[0], q[1], g)} fill={cssv(COLS[k])} stroke={cssv("--dc-surface")} strokeWidth={0.5} strokeLinejoin="round" />);
     }));
-    if (demOn) body.push(<path key="dem" d={linePath(dem, g)} fill="none" stroke={cssv("--dc-text")} strokeWidth={1.4} strokeLinejoin="round" />);
+    if (demOn) body.push(<path key="dem" d={linePath(dem, g)} fill="none" stroke={lg("supplyDemand")} strokeWidth={1.4} strokeLinejoin="round" />);
   }
 
   // crosshair + dot
@@ -900,7 +901,7 @@ function tipHtml(D: Data, i: number, b: number, o: {
   const d = D.dates[i], dem = D.dem[i][b], av = D.av[i][b];
   const head = `<h4>${+d.slice(8)} ${MON[+d.slice(5, 7) - 1].slice(0, 3)} · Block ${b + 1} · ${bt(b)}–${bt(b + 1)}</h4>`;
   if (o.mode === "dem" || o.mode === "src") {
-    const inf = o.mode === "dem" ? { name: "Demand met", fill: cssv("--dc-sur") } : o.srcInfo();
+    const inf = o.mode === "dem" ? { name: "Demand met", fill: lg("demandMet") } : o.srcInfo();
     const v = o.mode === "dem" ? dem : (o.srcSer(i)?.[b] ?? 0);
     const bodyExtra = o.mode === "dem"
       ? "<hr>" + tail(av, dem)
@@ -1041,7 +1042,7 @@ function BigDayChart({ D, i, mode, off, demOn, single, srcInfo, series, names, v
   const annot: React.ReactNode[] = [];
 
   if (isSingle && single) {
-    const inf = mode === "dem" ? { fill: cssv("--dc-sur"), op: 0.28, line: cssv("--dc-text") } : srcInfo();
+    const inf = mode === "dem" ? { fill: lg("demandMet"), op: 0.28, line: lg("supplyDemand") } : srcInfo();
     // With a fitted axis the area fills down to the axis floor rather than to zero.
     const area = blockAxis ? fillToZero(single, { x, y: (v: number) => yFn(v === 0 ? ymin : v) }) : fillToZero(single, g);
     body.push(<path key="ar" d={area} fill={inf.fill} fillOpacity={inf.op} />);
@@ -1072,7 +1073,7 @@ function BigDayChart({ D, i, mode, off, demOn, single, srcInfo, series, names, v
     }));
     if (demOn) {
       body.push(<path key="demw" d={linePath(dem, g)} fill="none" stroke={cssv("--dc-surface")} strokeWidth={5} strokeLinejoin="round" />);
-      body.push(<path key="dem" d={linePath(dem, g)} fill="none" stroke={cssv("--dc-text")} strokeWidth={2} strokeLinejoin="round" />);
+      body.push(<path key="dem" d={linePath(dem, g)} fill="none" stroke={lg("supplyDemand")} strokeWidth={2} strokeLinejoin="round" />);
       const pk = dem.indexOf(Math.max(...dem));
       annot.push(<circle key="pc" cx={x(pk)} cy={yFn(dem[pk])} r={4} fill={cssv("--dc-text")} stroke={cssv("--dc-surface")} strokeWidth={2} />);
       annot.push(<text key="pa" x={x(pk)} y={yFn(dem[pk]) - 10} textAnchor={pk > 80 ? "end" : pk < 10 ? "start" : "middle"} className="num" fontSize={12} fill={cssv("--dc-text")}>{"Peak " + fmt(dem[pk])}</text>);
@@ -1483,7 +1484,7 @@ function YearCharts({ D, months, onDay, showTip, hideTip, selectedSeason, onSele
                   x2={x2 - 2}
                   y1={m.t - 24}
                   y2={m.t - 24}
-                  stroke={isSelected ? "#208080" : "rgba(0,0,0,0.2)"}
+                  stroke={isSelected ? lg("distribution") : "rgba(0,0,0,0.2)"}
                   strokeWidth={isSelected ? 2.5 : 1}
                 />
 
@@ -1493,11 +1494,11 @@ function YearCharts({ D, months, onDay, showTip, hideTip, selectedSeason, onSele
                   textAnchor="middle"
                   fontSize={10.5}
                   fontWeight={isSelected ? 700 : 600}
-                  fill={isSelected ? "#208080" : cssv("--dc-text")}
+                  fill={isSelected ? lg("distribution") : cssv("--dc-text")}
                 >
                   {band.name}
                 </text>
-                <text x={cx} y={m.t - 4} textAnchor="middle" fontSize={9} fill={isSelected ? "#208080" : cssv("--dc-muted")}>
+                <text x={cx} y={m.t - 4} textAnchor="middle" fontSize={9} fill={isSelected ? lg("distribution") : cssv("--dc-muted")}>
                   {band.sub}
                 </text>
               </g>
@@ -1540,9 +1541,9 @@ function YearCharts({ D, months, onDay, showTip, hideTip, selectedSeason, onSele
               : true;
 
             const opacity = inSelectedSeason ? 1 : 0.2;
-            const tealStroke = inSelectedSeason ? "#208080" : "#888";
-            const tealFill = inSelectedSeason ? "rgba(43, 150, 150, 0.16)" : "rgba(100, 100, 100, 0.05)";
-            const medianStroke = inSelectedSeason ? "#d9534f" : "#aaa";
+            const tealStroke = inSelectedSeason ? lg("distribution") : "#888";
+            const tealFill = inSelectedSeason ? `color-mix(in srgb, ${lg("distribution")} 16%, transparent)` : "rgba(100, 100, 100, 0.05)";
+            const medianStroke = inSelectedSeason ? lg("median") : "#aaa";
 
             return (
               <g key={"box-" + i} style={{ opacity }}>
@@ -1944,7 +1945,8 @@ function Heatmap({ D, idx, mk, picked, setPicked, showTip, hideTip }: {
 
 function ValuesTable({ D, idx, mk, onClose }: { D: Data; idx: number[]; mk: string; onClose: () => void }) {
   const cs = getComputedStyle(document.documentElement);
-  const mid = hx(cs.getPropertyValue("--dc-mid")), sh = hx(cs.getPropertyValue("--dc-surhi")), dh = hx(cs.getPropertyValue("--dc-defhi"));
+  const V = (n: string) => cs.getPropertyValue(n) || cvFallback(n);
+  const mid = hx(V("--dc-mid")), sh = hx(V("--dc-surhi")), dh = hx(V("--dc-defhi"));
   const col = (v: number) => { const t = Math.min(1, Math.abs(v) / 4000), e = v < 0 ? dh : sh; return `rgb(${mid.map((q, k) => Math.round(q + (e[k] - q) * t)).join(",")})`; };
   const ink = (v: number) => (Math.abs(v) > 2200 ? "#fff" : cs.getPropertyValue("--dc-text") || "#111");
 

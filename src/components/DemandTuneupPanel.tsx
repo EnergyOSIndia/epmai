@@ -6,8 +6,10 @@
 // Control builds a single-rule adjustment (Change = preview, Update = persist); Rules is the
 // server-side rule engine (add/edit/reorder/undo/redo/apply); Weather shows similar-day
 // matching and per-location weather. Shown on Demand's "Demand Tune up" cell page.
+import { lg } from "@/theme/legendColors";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Chart, type ChartOptions } from "@highcharts/react";
+import type { ChartOptions } from "@highcharts/react";
+import { Chart } from "@/components/chart/HChart";
 import "@highcharts/react/options/Exporting";
 import {
   ArrowDown, ArrowUp, Info, Loader2, Plus, Redo2, RotateCw, Trash2, Undo2, X, Zap,
@@ -113,9 +115,10 @@ if (typeof window !== "undefined") {
   if (ric) ric(prefetchTuneup, { timeout: 2000 }); else setTimeout(prefetchTuneup, 800);
 }
 
-const SYS_COLOR = "#0f766e"; // teal — System Forecast
-const MOD_COLOR = "#7c3aed"; // purple — Preview of a Change (dashed, not saved yet)
-const MAN_COLOR = "#f59e0b"; // orange — Manual Forecast (saved; starts equal to System)
+// Series colours from the shared legend registry (Theme → Legend colours).
+const SYS_COLOR = lg("systemForecast");
+const MOD_COLOR = lg("preview"); // Preview of a change (dashed, not saved yet)
+const MAN_COLOR = lg("manualForecast"); // saved; starts equal to System
 
 const blockTime = (b: number) => {
   const m = (b - 1) * 15;
@@ -840,9 +843,9 @@ function RulesTab(p: {
 // references for Forecast) and three small weather charts for the day — with the latest picked
 // reference day dashed — from the tuneup weather-multi API.
 const WX_CHARTS: { title: string; unit: string; series: { key: string; name: string; color: string }[] }[] = [
-  { title: "Temperature & Feels Like", unit: "°C", series: [{ key: "temperature", name: "Temp", color: "#ef4444" }, { key: "temperatureFeelsLike", name: "Feels Like", color: "#f97316" }] },
-  { title: "Wind Speed & Gust", unit: "km/h", series: [{ key: "windSpeed", name: "Wind", color: "#3b82f6" }, { key: "windGust", name: "Gust", color: "#0ea5e9" }] },
-  { title: "Cloud Cover & Humidity", unit: "%", series: [{ key: "cloudCover", name: "Cloud", color: "#10b981" }, { key: "relativeHumidity", name: "Humidity", color: "#8b5cf6" }] },
+  { title: "Temperature & Feels Like", unit: "°C", series: [{ key: "temperature", name: "Temperature", color: lg("temperature") }, { key: "temperatureFeelsLike", name: "Temperature Feels Like", color: lg("feelsLike") }] },
+  { title: "Wind Speed & Gust", unit: "km/h", series: [{ key: "windSpeed", name: "Wind", color: lg("wind") }, { key: "windGust", name: "Wind Gust", color: lg("windGust") }] },
+  { title: "Cloud Cover & Humidity", unit: "%", series: [{ key: "cloudCover", name: "Cloud Cover", color: lg("cloudCover") }, { key: "relativeHumidity", name: "Humidity", color: lg("humidity") }] },
 ];
 const md = (iso: string) => iso.slice(5); // "2026-11-05" → "11-05"
 

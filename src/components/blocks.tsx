@@ -18,7 +18,7 @@ export function HBars({ items, unit = "" }: { items: HItem[]; unit?: string }) {
         <li key={i.n} className="grid grid-cols-[minmax(90px,38%)_1fr_auto] items-center gap-2.5 text-[13px]">
           <span className="truncate">{i.n}</span>
           <span className="h-2 overflow-hidden rounded-full bg-muted">
-            <span className="block h-full rounded-full" style={{ width: (Math.abs(i.v) / mx) * 100 + "%", background: cv(i.c ?? "--accent") }} />
+            <span className="block h-full rounded-full" style={{ width: (Math.abs(i.v) / mx) * 100 + "%", background: cv(i.c ?? "lg:barDefault") }} />
           </span>
           <span className="num whitespace-nowrap text-right text-muted-foreground">{i.lab ?? inr(i.v) + (unit ? " " + unit : "")}</span>
         </li>
@@ -139,7 +139,7 @@ export function VizView({ v }: { v: Viz }) {
         <div className="flex items-end gap-1.5">
           {v.items.map((i) => (
             <span key={i.n} className="flex flex-1 flex-col items-center gap-0.5">
-              <span className="w-full rounded-sm bg-[var(--ch-accent)]" style={{ height: Math.max(2, Math.round((i.v / mx) * 26)) }} />
+              <span className="w-full rounded-sm bg-[var(--lg-barDefault)]" style={{ height: Math.max(2, Math.round((i.v / mx) * 26)) }} />
               <span className="text-[10px] text-muted-foreground">{i.n}</span>
             </span>
           ))}
@@ -151,7 +151,7 @@ export function VizView({ v }: { v: Viz }) {
       return (
         <div className="flex gap-1" title="Each square is a plant, cheapest first. Ringed square is the marginal plant.">
           {v.on.map((o, k) => (
-            <span key={k} className={cn("h-3 w-3 rounded-sm", o ? "bg-[var(--ch-c-isgs)]" : "bg-muted", k === last && "ring-2 ring-[var(--ch-warn)] ring-offset-1 ring-offset-card")} />
+            <span key={k} className={cn("h-3 w-3 rounded-sm", o ? "bg-[var(--lg-barDefault)]" : "bg-muted", k === last && "ring-2 ring-[var(--lg-statusWatch)] ring-offset-1 ring-offset-card")} />
           ))}
         </div>
       );
@@ -160,7 +160,7 @@ export function VizView({ v }: { v: Viz }) {
       const mx = Math.max(v.b, v.s) || 1;
       return (
         <div className="space-y-1 text-[11px]">
-          {([["Buy", v.b, "--buy"], ["Sell", v.s, "--sell"]] as const).map(([n, x, c]) => (
+          {([["Buy", v.b, "lg:buy"], ["Sell", v.s, "lg:sell"]] as const).map(([n, x, c]) => (
             <div key={n} className="grid grid-cols-[28px_1fr] items-center gap-2">
               <span className="text-muted-foreground">{n}</span>
               <span className="h-2 rounded-full bg-muted"><span className="block h-full rounded-full" style={{ width: Math.max(1, (x / mx) * 100) + "%", background: cv(c) }} /></span>

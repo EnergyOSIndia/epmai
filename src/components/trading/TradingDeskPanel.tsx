@@ -9,6 +9,7 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Download, Menu, RotateCw, Send } from "lucide-react";
 import { cv } from "@/components/chart/colors";
+import { lg } from "@/theme/legendColors";
 import { KpiCard } from "@/components/dayahead/KpiCard";
 import { BLOCKS, blockTime as startTime } from "@/lib/blocks";
 import { todayIso } from "@/lib/dayahead";
@@ -157,11 +158,11 @@ function GapChart({ day, from, to, bids }: { day: Day; from: number; to: number;
           labelFormatter={(_, p) => (p?.[0] ? `Block ${p[0].payload.b} · ${p[0].payload.t}` : "")}
           formatter={(v, n) => [v == null ? NA : `${Number(v).toFixed(1)} MW`, n === "gap" ? "Gap" : n === "bid" ? "Bid qty" : n === "forecast" ? "Forecast" : "Supply"]} />
         <Bar yAxisId="gap" dataKey="gap" radius={[3, 3, 0, 0]} maxBarSize={36}>
-          {data.map((d) => <Cell key={d.b} fill={(d.gap ?? 0) >= 0 ? "var(--pos-soft)" : "var(--neg-soft)"} stroke={(d.gap ?? 0) >= 0 ? cv("--pos") : cv("--neg")} />)}
+          {data.map((d) => <Cell key={d.b} fill={(d.gap ?? 0) >= 0 ? lg("surplus") : lg("deficit")} fillOpacity={0.3} stroke={(d.gap ?? 0) >= 0 ? lg("surplus") : lg("deficit")} />)}
         </Bar>
-        {bids && <Bar yAxisId="gap" dataKey="bid" fill={cv("--c-ipp")} fillOpacity={0.55} radius={[3, 3, 0, 0]} maxBarSize={36} />}
-        <Line yAxisId="mw" dataKey="forecast" stroke={cv("--c-hydro")} strokeDasharray="5 4" dot={false} strokeWidth={1.6} />
-        <Line yAxisId="mw" dataKey="supply" stroke={cv("--c-isgs")} dot={false} strokeWidth={1.8} />
+        {bids && <Bar yAxisId="gap" dataKey="bid" fill={lg("bidded")} fillOpacity={0.55} radius={[3, 3, 0, 0]} maxBarSize={36} />}
+        <Line yAxisId="mw" dataKey="forecast" stroke={lg("deskForecast")} strokeDasharray="5 4" dot={false} strokeWidth={1.6} />
+        <Line yAxisId="mw" dataKey="supply" stroke={lg("totalSupply")} dot={false} strokeWidth={1.8} />
       </ComposedChart>
     </ResponsiveContainer>
   );
@@ -318,7 +319,7 @@ function SchedulingView({ market, exchange, day, nowB, live, notify, desk, onRun
           <div className="flex min-w-0 flex-col">
             <div className="flex items-center justify-between">
               <button type="button" aria-label="Earlier" onClick={win.prev} disabled={win.start <= win.min} className="grid h-8 w-8 place-items-center rounded-md hover:bg-accent disabled:opacity-30"><ChevronLeft className="h-5 w-5" /></button>
-              <ChartLegend items={[{ n: "Forecast", c: cv("--c-hydro"), kind: "dash" }, { n: "Total Supply", c: cv("--c-isgs"), kind: "line" }, { n: "Surplus", c: cv("--pos"), kind: "bar" }, { n: "Deficit", c: cv("--neg"), kind: "bar" }]} />
+              <ChartLegend items={[{ n: "Forecast", c: lg("deskForecast"), kind: "dash" }, { n: "Total Supply", c: lg("totalSupply"), kind: "line" }, { n: "Surplus", c: lg("surplus"), kind: "bar" }, { n: "Deficit", c: lg("deficit"), kind: "bar" }]} />
               <div className="flex items-center">
                 <button type="button" aria-label="Later" onClick={win.next} disabled={win.end >= win.groups} className="grid h-8 w-8 place-items-center rounded-md hover:bg-accent disabled:opacity-30"><ChevronRight className="h-5 w-5" /></button>
                 <button type="button" aria-label="Chart menu" onClick={() => notify("Chart export will be added.")} className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-accent"><Menu className="h-4 w-4" /></button>
@@ -340,10 +341,10 @@ function SchedulingView({ market, exchange, day, nowB, live, notify, desk, onRun
                     const num = (v: V | undefined) => (v == null ? NA : v.toFixed(2));
                     const gap = d.gap;
                     const items: [string, string, string][] = [
-                      ["Forecast", cv("--c-hydro"), num(d.forecast)],
-                      ["Total Supply", cv("--c-isgs"), num(d.supply)],
-                      ["Surplus", cv("--pos"), gap == null ? NA : (gap > 0 ? gap : 0).toFixed(2)],
-                      ["Deficit", cv("--neg"), gap == null ? NA : (gap < 0 ? gap : 0).toFixed(2)],
+                      ["Forecast", lg("deskForecast"), num(d.forecast)],
+                      ["Total Supply", lg("totalSupply"), num(d.supply)],
+                      ["Surplus", lg("surplus"), gap == null ? NA : (gap > 0 ? gap : 0).toFixed(2)],
+                      ["Deficit", lg("deficit"), gap == null ? NA : (gap < 0 ? gap : 0).toFixed(2)],
                     ];
                     return (
                       <div className="rounded-lg border bg-card px-3 py-2 text-[12px] shadow-md">
@@ -360,10 +361,10 @@ function SchedulingView({ market, exchange, day, nowB, live, notify, desk, onRun
                   <ReferenceLine yAxisId="gap" y={0} stroke={cv("--neg")} strokeWidth={1.5} />
                   {/* minPointSize: a block with a gap near 0 still gets a visible bar */}
                   <Bar yAxisId="gap" dataKey="gap" isAnimationActive={false} minPointSize={3}>
-                    {data.slice(PANEL_COLS).map((d) => <Cell key={d.b} fill={(d.gap ?? 0) >= 0 ? "var(--pos-soft)" : "var(--neg-soft)"} stroke={(d.gap ?? 0) >= 0 ? cv("--pos") : cv("--neg")} strokeOpacity={0.6} />)}
+                    {data.slice(PANEL_COLS).map((d) => <Cell key={d.b} fill={(d.gap ?? 0) >= 0 ? lg("surplus") : lg("deficit")} fillOpacity={0.3} stroke={(d.gap ?? 0) >= 0 ? lg("surplus") : lg("deficit")} strokeOpacity={0.6} />)}
                   </Bar>
-                  <Line yAxisId="mw" dataKey="forecast" stroke={cv("--c-hydro")} strokeDasharray="5 4" dot={false} strokeWidth={1.4} isAnimationActive={false} />
-                  <Line yAxisId="mw" dataKey="supply" stroke={cv("--c-isgs")} dot={false} strokeWidth={1.6} isAnimationActive={false} />
+                  <Line yAxisId="mw" dataKey="forecast" stroke={lg("deskForecast")} strokeDasharray="5 4" dot={false} strokeWidth={1.4} isAnimationActive={false} />
+                  <Line yAxisId="mw" dataKey="supply" stroke={lg("totalSupply")} dot={false} strokeWidth={1.6} isAnimationActive={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -522,7 +523,7 @@ function SingleBidView({ market, day, nowB, live, notify, approval }: ViewProps 
       <Panel title={approval ? "Single bids to approve" : "Single bid"} sub={`${groupName(market)}s ${win.start + 1}–${win.end} · purple = bid quantity`}
         action={<WindowNav win={win} market={market} />}>
         <div className="h-[240px]"><GapChart day={day} from={from} to={to} bids={bids} /></div>
-        <ChartLegend items={[{ n: "Forecast", c: cv("--c-hydro"), kind: "dash" }, { n: "Supply", c: cv("--c-isgs"), kind: "line" }, { n: "Surplus", c: "var(--pos-soft)", kind: "bar" }, { n: "Deficit", c: "var(--neg-soft)", kind: "bar" }, { n: "Bid qty", c: cv("--c-ipp"), kind: "bar" }]} />
+        <ChartLegend items={[{ n: "Forecast", c: lg("deskForecast"), kind: "dash" }, { n: "Supply", c: lg("totalSupply"), kind: "line" }, { n: "Surplus", c: lg("surplus"), kind: "bar" }, { n: "Deficit", c: lg("deficit"), kind: "bar" }, { n: "Bid qty", c: lg("bidded"), kind: "bar" }]} />
       </Panel>
       <Panel title="Bid quantity by block"
         action={!approval && <div className="flex flex-wrap items-center gap-1.5">
@@ -616,7 +617,7 @@ function BlockBidView({ market, exchange, date, day, nowB, live, notify, approva
     <div className="flex flex-col gap-3">
       <Panel title={approval ? "Block bids to approve" : "Block bid"} sub={`${exchange} · ${MARKETS.find((m) => m.id === market)!.name} · ${fmtDate(date)}`} action={<WindowNav win={win} market={market} />}>
         <div className="h-[240px]"><GapChart day={day} from={from} to={to} /></div>
-        <ChartLegend items={[{ n: "Forecast", c: cv("--c-hydro"), kind: "dash" }, { n: "Supply", c: cv("--c-isgs"), kind: "line" }, { n: "Surplus", c: "var(--pos-soft)", kind: "bar" }, { n: "Deficit", c: "var(--neg-soft)", kind: "bar" }]} />
+        <ChartLegend items={[{ n: "Forecast", c: lg("deskForecast"), kind: "dash" }, { n: "Supply", c: lg("totalSupply"), kind: "line" }, { n: "Surplus", c: lg("surplus"), kind: "bar" }, { n: "Deficit", c: lg("deficit"), kind: "bar" }]} />
       </Panel>
       {!approval && (
         <Panel title="Bid creation">
@@ -695,13 +696,13 @@ function BidStatusView({ market, exchange, day, nowB, live, notify }: ViewProps)
               <Tooltip contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 }}
                 labelFormatter={(_, p) => (p?.[0] ? `Block ${p[0].payload.b} · ${p[0].payload.t}` : "")}
                 formatter={(v, n) => (n === "acp" ? [`₹${Number(v).toLocaleString("en-IN")}/MWh`, "ACP"] : [`${v} MW`, n === "bid" ? "Bidded" : "Traded"])} />
-              <Bar yAxisId="mw" dataKey="bid" fill={cv("--sell")} fillOpacity={0.35} maxBarSize={10} />
-              <Bar yAxisId="mw" dataKey="traded" fill={cv("--c-ipp")} fillOpacity={0.75} maxBarSize={10} />
-              <Line yAxisId="px" dataKey="acp" stroke={cv("--neg")} dot={false} strokeWidth={1.6} connectNulls={false} />
+              <Bar yAxisId="mw" dataKey="bid" fill={lg("bidded")} fillOpacity={0.35} maxBarSize={10} />
+              <Bar yAxisId="mw" dataKey="traded" fill={lg("traded")} fillOpacity={0.75} maxBarSize={10} />
+              <Line yAxisId="px" dataKey="acp" stroke={lg("acp")} dot={false} strokeWidth={1.6} connectNulls={false} />
             </ComposedChart>
           </ResponsiveContainer>
         </div>
-        <ChartLegend items={[{ n: "ACP", c: cv("--neg"), kind: "line" }, { n: "Bidded", c: cv("--sell"), kind: "bar" }, { n: "Traded", c: cv("--c-ipp"), kind: "bar" }]} />
+        <ChartLegend items={[{ n: "ACP", c: lg("acp"), kind: "line" }, { n: "Bidded", c: lg("bidded"), kind: "bar" }, { n: "Traded", c: lg("traded"), kind: "bar" }]} />
       </Panel>
       <Panel title="Bid status" sub={`Last updated ${live ? blockTime(nowB).split("-")[0] : "end of day"}`}
         action={<div className="flex gap-1.5">

@@ -69,9 +69,9 @@ function readTheme(): ChartTheme {
   const hsl = (triplet: string, a?: number) =>
     triplet ? (a == null ? `hsl(${triplet})` : `hsl(${triplet} / ${a})`) : ""
 
-  // --ch-* are hex colours shared across palettes; fall back to --primary (hsl).
-  const accentHex = read("--ch-accent")
-  const medianHex = read("--ch-demand")
+  // Box / day-profile and median colours are legend keys (Theme → Legends): --lg-* hold hex.
+  const accentHex = read("--lg-distribution")
+  const medianHex = read("--lg-median")
   const primary = read("--primary")
 
   const accent = accentHex || (primary ? hsl(primary) : base.accent)

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Chart, type ChartOptions } from "@highcharts/react";
+import type { ChartOptions } from "@highcharts/react";
+import { Chart } from "@/components/chart/HChart";
 import { cn } from "@/lib/utils";
 import { supplyTooltipHtml } from "./SupplyTooltip";
 import {

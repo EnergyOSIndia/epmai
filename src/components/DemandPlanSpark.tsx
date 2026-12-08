@@ -9,7 +9,7 @@ import { getWeekRange, isoOf, monthDays, todayIso } from "@/components/weeksuppl
 import { Spark } from "@/components/chart/Spark";
 import { ForecastChart } from "@/components/dayahead/ForecastChart";
 import { buildActuals } from "@/lib/dayahead";
-import { cv } from "@/components/chart/colors";
+import { lg } from "@/theme/legendColors";
 import { YearSeasonSpark } from "@/components/YearSeasonSpark";
 
 type Period = { data_id: number; from_date: string; to_date: string; label: string };
@@ -70,9 +70,9 @@ export function DemandPlanSpark({ tf, fallback, height = 20 }: { tf: TfId; fallb
 }
 
 // Overlay colours: the first period in the forecast blue, the next in gold; the gap between them purple.
-const COMPARE = [cv("--c-isgs"), cv("--c-solar")];
+const COMPARE = [lg("period1"), lg("period2")];
 // Gap above 0 (later period higher) light green, below 0 light red.
-const GAP_UP = cv("--pos"), GAP_DOWN = cv("--neg");
+const GAP_UP = lg("higher"), GAP_DOWN = lg("lower");
 
 // One gap scale for the Day, Week and Month cells: each reports its largest |gap| and all three use
 // the largest of them, ±, so the same gap is the same height in every cell (0 in the middle).

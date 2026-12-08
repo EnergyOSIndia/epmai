@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Chart } from "@highcharts/react";
+import { Chart } from "@/components/chart/HChart";
 import { istNow, type TfId } from "@/data/engine";
 import type { ChartSpec } from "@/data/model";
 import type { SupplyDayDetail } from "@/store/features/supplyTypes";

@@ -1,4 +1,5 @@
 import { istNow } from "@/data/engine";
+import { lg } from "@/theme/legendColors";
 import type { BlockPoint, Exchange, Market, MarketDetailData } from "@/store/features/marketTypes";
 
 // Types live with the API slice (store/features/marketTypes.ts); re-exported for the components.
@@ -12,12 +13,12 @@ export const BLOCKS = 96;
 export const MIN_ROW_H = 200;
 
 export const SERIES = [
-  { key: "buyMW", name: "Buy", color: "#10b981" },
-  { key: "sellMW", name: "Sell", color: "#ef4444" },
-  { key: "mcpPrice", name: "MCP", color: "var(--ch-ink)" },
-  { key: "acpPrice", name: "ACP", color: "#f43f5e" },
-  { key: "acvMW", name: "ACV", color: "#2563eb" },
-  { key: "mcvMW", name: "MCV", color: "#8b5cf6" },
+  { key: "buyMW", name: "Buy", color: lg("buy") },
+  { key: "sellMW", name: "Sell", color: lg("sell") },
+  { key: "mcpPrice", name: "MCP", color: lg("mcp") },
+  { key: "acpPrice", name: "ACP", color: lg("acp") },
+  { key: "acvMW", name: "ACV", color: lg("acv") },
+  { key: "mcvMW", name: "MCV", color: lg("mcv") },
 ] as const;
 
 const pad = (n: number) => String(n).padStart(2, "0");

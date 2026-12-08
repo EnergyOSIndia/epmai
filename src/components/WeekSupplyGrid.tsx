@@ -1,3 +1,4 @@
+import { lg } from "@/theme/legendColors";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DAY, MON } from "@/data/engine";
 import { groupsFor, splitByGroup, type GroupBy } from "@/features/loadgrid/breakdown";
@@ -90,7 +91,7 @@ export function WeekSupplyGrid({
           weekday,
           F: demSeries,
           avail: availSeries,
-          layers: [{ name: "Demand met", color: "var(--dc-sur)", v: demSeries }],
+          layers: [{ name: "Demand met", color: lg("demandMet"), v: demSeries }],
         });
       }
       return days;
@@ -108,7 +109,7 @@ export function WeekSupplyGrid({
       const avail = fallbackD.av[i];
       const split = isDemand ? null : splitByGroup(avail, groups);
       const layers = isDemand
-        ? [{ name: "Demand met", color: "var(--dc-sur)", v: fallbackD.dem[i] }]
+        ? [{ name: "Demand met", color: lg("demandMet"), v: fallbackD.dem[i] }]
         : groups.map((g, gi) => ({ name: g.name, color: g.color, v: split![gi] }));
 
       return {
@@ -252,7 +253,7 @@ function RemarkDayCell({ title, days, range, isDemand, showTip, hideTip }: {
       </div>
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} onPointerMove={onMove} onPointerLeave={onLeave} role="img" aria-hidden>
         {bands.map((b, k) => <path key={k} d={areaPath(b.lo, b.hi, g)} fill={b.color} />)}
-        <path d={linePath(F, g)} fill="none" stroke="var(--dc-text)" strokeWidth={1.2} strokeLinejoin="round" />
+        <path d={linePath(F, g)} fill="none" stroke={lg("supplyDemand")} strokeWidth={1.2} strokeLinejoin="round" />
         {hoverB != null && (
           <>
             <line x1={x(hoverB)} x2={x(hoverB)} y1={mg.t} y2={H - mg.b} stroke="var(--dc-text2)" strokeWidth={1} strokeDasharray="3 3" />
@@ -310,7 +311,7 @@ function WeekDayCell({ d, range, isDemand, onOpen, showTip, hideTip }: {
       </div>
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} onPointerMove={onMove} onPointerLeave={onLeave} role="img" aria-hidden>
         {bands.map((b, k) => <path key={k} d={areaPath(b.lo, b.hi, g)} fill={b.color} />)}
-        <path d={linePath(d.F, g)} fill="none" stroke="var(--dc-text)" strokeWidth={1.2} strokeLinejoin="round" />
+        <path d={linePath(d.F, g)} fill="none" stroke={lg("supplyDemand")} strokeWidth={1.2} strokeLinejoin="round" />
         {hoverB != null && (
           <>
             <line x1={x(hoverB)} x2={x(hoverB)} y1={mg.t} y2={H - mg.b} stroke="var(--dc-text2)" strokeWidth={1} strokeDasharray="3 3" />
@@ -378,7 +379,7 @@ function WeekDayModal({ days, i, range, isDemand, onClose, setDay, showTip, hide
 
         <ul className="dc-legend">
           {isDemand ? (
-            <li><button aria-pressed="true" disabled><span className="dc-sw" style={{ background: "var(--dc-sur)" }} />Demand met</button></li>
+            <li><button aria-pressed="true" disabled><span className="dc-sw" style={{ background: lg("demandMet") }} />Demand met</button></li>
           ) : (
             <>
               {d.layers.map((l) => <li key={l.name}><button aria-pressed="true" disabled><span className="dc-sw" style={{ background: l.color }} />{l.name}</button></li>)}
@@ -444,7 +445,7 @@ function BigWeekDayChart({ d, range, showTip, hideTip }: {
         <g>{xticks}</g>
         {bands.map((b, k) => <path key={k} d={areaPath(b.lo, b.hi, g)} fill={b.color} stroke="var(--dc-surface)" strokeWidth={1} strokeLinejoin="round" />)}
         <path d={linePath(d.F, g)} fill="none" stroke="var(--dc-surface)" strokeWidth={5} strokeLinejoin="round" />
-        <path d={linePath(d.F, g)} fill="none" stroke="var(--dc-text)" strokeWidth={2} strokeLinejoin="round" />
+        <path d={linePath(d.F, g)} fill="none" stroke={lg("supplyDemand")} strokeWidth={2} strokeLinejoin="round" />
         <circle cx={x(demPk)} cy={yFn(d.F[demPk])} r={4} fill="var(--dc-text)" stroke="var(--dc-surface)" strokeWidth={2} />
         <text x={x(demPk)} y={yFn(d.F[demPk]) - 10} textAnchor={demPk > 80 ? "end" : demPk < 10 ? "start" : "middle"} className="num" fontSize={12} fill="var(--dc-text)">{"Peak " + mw(d.F[demPk])}</text>
         {hoverB != null && (

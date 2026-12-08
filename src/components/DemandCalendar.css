@@ -17,12 +17,14 @@
   --dc-weekend-bg: hsl(0 72% 92% / 0.6);
   --dc-remark-bg: hsl(var(--primary) / 0.1);
   /* stacked series */
-  --dc-s1: #9ec5f4; --dc-s2: #f7b89c; --dc-s3: #94dcc1; --dc-s4: #f6d37f;
-  --dc-s5: #f4bdd2; --dc-s6: #9fd29f; --dc-s7: #bdb5ec; --dc-s8: #f3a9a8;
+  /* Series colours come from the shared legend colours (Theme → Legends); --lg-* already follow
+     light / dark mode, so the dark blocks below don't repeat them. */
+  --dc-s1: var(--lg-stack1); --dc-s2: var(--lg-stack2); --dc-s3: var(--lg-stack3); --dc-s4: var(--lg-stack4);
+  --dc-s5: var(--lg-stack5); --dc-s6: var(--lg-stack6); --dc-s7: var(--lg-stack7); --dc-s8: var(--lg-stack8);
   /* surplus / deficit */
   --dc-good: #1c5cab; --dc-bad: #c62828;
-  --dc-sur: #2a78d6; --dc-def: #e34948; --dc-mid: #f0efec;
-  --dc-surhi: #184f95; --dc-defhi: #a61e1e;
+  --dc-sur: var(--lg-surplus); --dc-def: var(--lg-deficit); --dc-mid: #f0efec;
+  --dc-surhi: var(--lg-surplus); --dc-defhi: var(--lg-deficit);
 
   color: var(--dc-text);
   display: flex;
@@ -31,20 +33,14 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .dc-root {
-    --dc-s1: #3d5f88; --dc-s2: #86533f; --dc-s3: #2f6b56; --dc-s4: #7f6429;
-    --dc-s5: #7f4a60; --dc-s6: #3b6b3b; --dc-s7: #5b5391; --dc-s8: #8a4747;
     --dc-good: #6da7ec; --dc-bad: #ef6b6b;
-    --dc-sur: #3987e5; --dc-def: #e66767; --dc-mid: #383835;
-    --dc-surhi: #86b6ef; --dc-defhi: #f19a9a;
+    --dc-mid: #383835;
     --dc-weekend-bg: hsl(0 55% 32% / 0.35);
   }
 }
 :root[data-theme="dark"] .dc-root {
-  --dc-s1: #3d5f88; --dc-s2: #86533f; --dc-s3: #2f6b56; --dc-s4: #7f6429;
-  --dc-s5: #7f4a60; --dc-s6: #3b6b3b; --dc-s7: #5b5391; --dc-s8: #8a4747;
   --dc-good: #6da7ec; --dc-bad: #ef6b6b;
-  --dc-sur: #3987e5; --dc-def: #e66767; --dc-mid: #383835;
-  --dc-surhi: #86b6ef; --dc-defhi: #f19a9a;
+  --dc-mid: #383835;
   --dc-weekend-bg: hsl(0 55% 32% / 0.35);
 }
 
@@ -86,7 +82,7 @@
 .dc-legend button:hover { border: 0; }
 .dc-legend button[aria-pressed="false"] { opacity: 0.4; text-decoration: line-through; }
 .dc-sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-.dc-sw.line { height: 2px; border-radius: 1px; background: var(--dc-text); }
+.dc-sw.line { height: 2px; border-radius: 1px; background: var(--lg-supplyDemand); }
 
 /* calendar */
 .dc-cal-scroll { overflow-x: auto; }

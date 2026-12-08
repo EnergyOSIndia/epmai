@@ -6,6 +6,12 @@ import {
 import { fmtv, inr, isN, sum } from "@/data/engine";
 import type { ChartSpec } from "@/data/model";
 import { cv } from "./colors";
+import { LEGEND_BY_KEY, isLegendKey } from "@/theme/legendColors";
+
+const legendLabel = (c: string, fallback: string) => {
+  const k = c.startsWith("lg:") ? c.slice(3) : "";
+  return isLegendKey(k) ? LEGEND_BY_KEY[k].label : fallback;
+};
 
 type Props = { spec: ChartSpec; height?: number; onPick?: (i: number) => void; picked?: number | null };
 type Datum = Record<string, number | string | null | number[]>;
@@ -71,7 +77,7 @@ export function Chart({ spec, height = 300, onPick, picked }: Props) {
             ),
           )}
           {band && (
-            <Area yAxisId="l" dataKey="band" type="monotone" stroke="none" fill={cv("--demand")} fillOpacity={0.14}
+            <Area yAxisId="l" dataKey="band" type="monotone" stroke="none" fill={cv("lg:forecastBand")} fillOpacity={0.3}
               isAnimationActive={false} activeDot={false} />
           )}
           {bars && (
@@ -147,11 +153,12 @@ export function Legend({ spec }: { spec: ChartSpec }) {
   if (spec.bars) {
     if (spec.bars.pos === spec.bars.neg) items.push({ label: spec.bars.name, color: spec.bars.pos, kind: "box" });
     else {
-      items.push({ label: spec.bars.pos === "--pos" ? "Surplus" : spec.bars.pos === "--neg" ? "Above schedule" : "Buy", color: spec.bars.pos, kind: "box" });
-      items.push({ label: spec.bars.neg === "--neg" ? "Deficit" : spec.bars.neg === "--pos" ? "Below schedule" : "Sell", color: spec.bars.neg, kind: "box" });
+      // Sign colours are legend keys ("lg:surplus"), so the legend names them from the registry.
+      items.push({ label: legendLabel(spec.bars.pos, "Positive"), color: spec.bars.pos, kind: "box" });
+      items.push({ label: legendLabel(spec.bars.neg, "Negative"), color: spec.bars.neg, kind: "box" });
     }
   }
-  if (spec.band) items.push({ label: "Likely range (P10–P90)", color: "--demand", kind: "band" });
+  if (spec.band) items.push({ label: "Likely range (P10–P90)", color: "lg:forecastBand", kind: "band" });
   spec.lines?.forEach((l) => items.push({ label: l.name + (l.y2 ? " (right axis)" : ""), color: l.color, kind: l.dash ? "dash" : "line" }));
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">

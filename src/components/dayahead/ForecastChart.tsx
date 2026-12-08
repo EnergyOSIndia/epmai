@@ -5,18 +5,19 @@ import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, Responsiv
 import { istNow } from "@/data/engine";
 import { BLOCKS, blockTime, todayIso, type Actuals } from "@/lib/dayahead";
 import { cv } from "@/components/chart/colors";
+import { lg, resolveCssVars } from "@/theme/legendColors";
 import { InteractiveLegend, type LegendItem } from "./InteractiveLegend";
 
-// Series colours come from the themed chart tokens (--ch-*) so the chart follows the palette and
-// light/dark mode like the rest of the app. cv("--neg") → var(--ch-neg), etc.
+// Series colours come from the shared legend registry (Theme → Legend colours), so the same
+// series has the same colour on every chart and follows light / dark mode.
 const C = {
-  actual: cv("--neg"),        // red
-  forecast: cv("--c-isgs"),   // blue
-  roast: cv("--c-store"),     // pink
-  mape: cv("--pos"),          // green
-  manual: cv("--c-ipp"),      // purple
-  manualMape: cv("--c-hydro"),// cyan
-  udm: cv("--c-solar"),       // gold
+  actual: lg("actual"),
+  forecast: lg("systemForecast"),
+  roast: lg("rostering"),
+  mape: lg("systemMape"),
+  manual: lg("manualForecast"),
+  manualMape: lg("manualMape"),
+  udm: lg("udm"),
 };
 
 type Row = {
@@ -201,7 +202,7 @@ export function ForecastChart({ forecast, actuals, date, compact: compactProp = 
       const ctx = c.getContext("2d")!; ctx.scale(2, 2); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, width, height); ctx.drawImage(img, 0, 0, width, height);
       download(`day-ahead-forecast-${date}.png`, c.toDataURL("image/png"));
     };
-    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(resolveCssVars(new XMLSerializer().serializeToString(svg)));
   };
 
   return (
