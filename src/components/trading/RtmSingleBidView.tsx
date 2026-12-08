@@ -3,17 +3,20 @@
 // columns, the chart over the other 16 (one bar per column), the bid table under both — then the
 // "bid by plant" table.
 //
-// Data: GET /optimization/rtm-single-bid (demand, supply, gap, price, proposed bid, plant split, saved
-// bid). "Bid" saves through POST /optimization/rtm-single-bid, "Withdraw Bid" through
-// POST …/withdraw. Only API data is shown: anything the API has no value for shows "-".
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+// Data: GET /optimization/rtm-single-bid (proposed quantity = the final gap's surplus / deficit, the sell
+// split over plants, the saved bid). "Bid" saves a revision (Pending) with the ticked rows' parameters and the
+// unticked plants left out of the split, "Withdraw Bid" withdraws it, "Approve" / "Reject" review it, "Get
+// Latest Data" reloads. Download / Upload move the 96 blocks as CSV (same columns both ways). Values without
+// an API yet (RLDC, reserved, block bids) show "-". N-1, the forecasted price and the default buffer price come
+// from the desk's market-limit upload (GET /optimization/market-limit).
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChevronLeft, ChevronRight, Menu, Upload } from "lucide-react";
 import { cv } from "@/components/chart/colors";
 import { lg } from "@/theme/legendColors";
 import { BLOCKS, blockTime as startTime } from "@/lib/blocks";
 import { cn } from "@/lib/utils";
-import { fetchRtmSingleBid, saveRtmSingleBid, withdrawRtmSingleBid, type RtmSingleBid } from "@/data/optimizationApi";
+import { fetchRtmSingleBid, reviewRtmSingleBid, saveRtmSingleBid, uploadMarketLimit, withdrawRtmSingleBid, type BidSide, type RtmSingleBid } from "@/data/optimizationApi";
 
 const G = 2;            // RTM: a session is 2 blocks
 const SPAN = 10;        // sessions in the window: 20 block columns
@@ -22,68 +25,111 @@ const AXW = 52;         // each chart Y-axis' width
 const NA = "-";
 
 const blockTime = (i: number) => `${startTime(i)}-${i + 1 >= BLOCKS ? "24:00" : startTime(i + 1)}`;
-const num = (v: unknown): number | null => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
-const f1 = (v: number | null | undefined) => (v == null ? NA : v === 0 ? "0" : v.toFixed(1));
-/** A field of the saved bid (its shape is not documented): the first of these keys it has, else "-". */
-const savedField = (saved: Record<string, unknown> | null | undefined, ...keys: string[]) => {
-  for (const k of keys) { const v = saved?.[k]; if (v != null && v !== "") return String(v); }
-  return NA;
+
+// Per-block bid parameters saved with the bid (API field -> value shown when nothing is saved).
+type ParamKey = "forceful_buy" | "min_sell_price" | "must_sell_pct" | "buffer_price";
+const PARAM_DEFAULT: Record<ParamKey, number> = { forceful_buy: 0, min_sell_price: 0, must_sell_pct: 0, buffer_price: 40 };
+const PARAM_KEYS = Object.keys(PARAM_DEFAULT) as ParamKey[];
+const CSV_COLS = ["block", "time", "price_rs_mwh", "bid_mw", ...PARAM_KEYS];
+
+// ── Day data (API) ────────────────────────────────────────────────────────────────────────────
+type Plant = { cat: string; px: number; name: string };
+type Day = {
+  forecast: number[]; supply: number[]; gap: number[]; price: number[];
+  /** (N-1) quantum per block from the market limits (0 where none uploaded). */
+  n1: number[];
+  /** Bid quantity per block: the pending saved bid of this side, else the proposal. */
+  bid: number[];
+  /** The plants of the bid (costliest first) and each one's share per block. */
+  plants: Plant[]; plantBid: number[][];
+  /** Saved per-block parameters (defaults when nothing is saved). */
+  params: Record<ParamKey, number[]>;
 };
+const zeros = () => new Array<number>(BLOCKS).fill(0);
+// Saved value, else (buffer price) the market limit's, else the default.
+const paramsOf = (saved?: Partial<Record<ParamKey, (number | null)[]>> | null, buffer?: (number | null)[]) =>
+  Object.fromEntries(PARAM_KEYS.map((k) => [k, Array.from({ length: BLOCKS }, (_, i) =>
+    saved?.[k]?.[i] ?? (k === "buffer_price" ? buffer?.[i] : null) ?? PARAM_DEFAULT[k])])) as Record<ParamKey, number[]>;
+const EMPTY: Day = { forecast: zeros(), supply: zeros(), gap: zeros(), price: zeros(), n1: zeros(), bid: zeros(), plants: [], plantBid: [], params: paramsOf() };
 
-type Side = "Sell" | "Buy";
+function toDay(d: RtmSingleBid): Day {
+  const saved = d.saved && d.saved.status === "Pending" && d.saved.side === d.side ? d.saved : null;
+  const src = saved ? saved.plants : d.plants;
+  return {
+    forecast: d.demand, supply: d.supply, gap: d.gap, price: d.forecast_price_rs_mwh ?? d.price_rs_mwh,
+    n1: Array.from({ length: BLOCKS }, (_, i) => d.market_limit?.n_1[i] ?? 0),
+    bid: saved ? saved.qty.map((q) => q ?? 0) : d.proposed,
+    plants: src.map((p) => ({ cat: p.category, px: p.rate_rs_mwh, name: p.plant })), plantBid: src.map((p) => p.bid),
+    params: paramsOf(saved, d.market_limit?.buffer_price),
+  };
+}
 
+const istTime = (iso: string) => new Date(new Date(iso).getTime() + 5.5 * 3600_000).toISOString().slice(11, 16);
+
+// ── View ───────────────────────────────────────────────────────────────────────────────────────
 export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
   date: string; nowB: number; live: boolean; notify: (s: string) => void;
   /** The badge text for the desk's header: Live data / Loading… / No data. */
   onStatus?: (s: string) => void;
 }) {
-  const [side, setSide] = useState<Side>("Sell");
-  const [refresh, setRefresh] = useState(0);
-  const [api, setApi] = useState<{ key: string; data: RtmSingleBid } | null>(null);
-  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
-  const key = `${date}|${side}|${refresh}`;
-  useEffect(() => {
-    let alive = true;
-    onStatus?.("Loading…");
-    fetchRtmSingleBid(date, side)
-      .then((d) => { if (alive) { setApi({ key, data: d }); setFailure(null); onStatus?.("Live data"); } })
-      .catch((e: Error) => { if (alive) { setFailure({ key, message: e.message }); onStatus?.("No data"); } });
-    return () => { alive = false; };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const d = api?.key === key ? api.data : api?.data.ts_date === date && api.data.side === side ? api.data : null;
-  const error = failure?.key === key ? failure.message : null;
-
   const groups = BLOCKS / G, nowG = Math.floor(nowB / G);
-  // Opens with the chart at the current session (as Scheduling); ‹ › move one session. The window may
-  // start 2 sessions before Session 1 (those columns are the table's label columns), so the chart can
-  // begin at block 1; another day opens there.
+  // Opens with the chart at the current session (as Scheduling); ‹ › move one session.
+  // The window may start 2 sessions before Session 1 (those columns are the table's label columns),
+  // so the chart can begin at block 1; another day opens there.
   const MIN = -PANEL_COLS / G;
   const [start, setStart] = useState(() => (live ? Math.max(MIN, Math.min(groups - SPAN, nowG - PANEL_COLS / G)) : MIN));
   const s0 = Math.max(MIN, Math.min(groups - SPAN, start));
   const from = s0 * G + PANEL_COLS, to = (s0 + SPAN) * G; // the 16 blocks under the chart
   const blocks = Array.from({ length: to - from }, (_, k) => from + k);
   const sessions = Array.from({ length: (to - from) / G }, (_, k) => Math.floor(from / G) + k);
-  // Biddable blocks: from the API's first open block (1-based) on.
-  const open = (i: number) => d != null && i + 1 >= d.first_open_block;
 
-  // Bid Volume: the saved bid's quantity if the API has one, else the scheduler's proposal; editable.
-  const savedQty = (d?.saved?.qty ?? null) as Record<string, unknown> | null;
+  // Bid inputs: edits over the API values (cleared after a save).
   const [qty, setQty] = useState<Record<number, number>>({});
+  const [par, setPar] = useState<Partial<Record<ParamKey, Record<number, number>>>>({});
+  const fileRef = useRef<HTMLInputElement>(null);
+  const limitRef = useRef<HTMLInputElement>(null);
   const [sel, setSel] = useState<Record<number, boolean>>({});
-  useEffect(() => { setQty({}); setSel({}); }, [key]);
-  const apiBid = (i: number): number | null => num(savedQty?.[String(i + 1)]) ?? num(d?.proposed[i]);
-  const bidVal = (i: number): number | null => qty[i] ?? apiBid(i);
-  const ticked = (i: number) => open(i) && (sel[i] ?? true);
-  const bidOf = (i: number): number | null => (ticked(i) ? bidVal(i) : open(i) ? 0 : apiBid(i));
+  const [rowOn, setRowOn] = useState<Record<string, boolean>>({ bid: true });
+  const [plantOn, setPlantOn] = useState<Record<string, boolean>>({});
+  const [side, setSide] = useState("Sell");
+  const [mode, setMode] = useState("No change");
+  const [idf, setIdf] = useState<"Auto" | "Manual">("Manual");
+
+  // API data for this date and side; reloaded after a bid / withdraw and by "Get Latest Data".
+  const reqKey = `${date}|${side}`;
+  const [api, setApi] = useState<{ key: string; data: RtmSingleBid } | null>(null);
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const key = `${date}|${side}`;
+    onStatus?.("Loading…");
+    fetchRtmSingleBid(date, side as BidSide)
+      .then((d) => { if (alive) { setApi({ key, data: d }); setFailure(null); onStatus?.("Live data"); } })
+      .catch((e: Error) => { if (alive) { setFailure({ key, message: e.message }); onStatus?.("No data"); } });
+    return () => { alive = false; };
+  }, [date, side, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  const res = api?.key === reqKey ? api.data : null;
+  const error = failure?.key === reqKey ? failure.message : null;
+  const day = useMemo(() => (res ? toDay(res) : EMPTY), [res]);
+  const PLANTS = day.plants;
+  const saved = res?.saved ?? null;
+  // Biddable blocks: from the backend's first open block (none on a past date).
+  const firstOpen = res?.first_open_block ?? null;
+  const open = (i: number) => firstOpen != null && i >= firstOpen - 1;
+  const bidOf = (i: number) => (open(i) && (sel[i] ?? true) ? qty[i] ?? day.bid[i] : 0);
+  const parOf = (k: ParamKey, i: number) => par[k]?.[i] ?? day.params[k][i];
+  // A parameter row is sent when ticked; it starts ticked when the saved bid has values in it (buffer always).
+  const rowOnOf = (k: ParamKey) => k === "buffer_price" || (rowOn[k] ?? day.params[k].some((v) => v > 0));
 
   const data = blocks.map((i) => {
-    const gap = num(d?.gap[i]), bid = bidOf(i) ?? 0;
+    const gap = day.gap[i], bid = bidOf(i);
     return {
-      b: String(i + 1), t: blockTime(i), forecast: num(d?.demand[i]), supply: num(d?.supply[i]), gap,
-      rtmBid: gap != null && gap > 0 ? Math.min(bid, gap) : 0,
-      surplus: gap != null && gap > 0 ? gap : 0,
-      deficit: gap != null && gap < 0 ? gap : 0,
-      single: num(savedQty?.[String(i + 1)]), proposed: num(d?.proposed[i]),
+      b: String(i + 1), t: blockTime(i), forecast: day.forecast[i], supply: day.supply[i], gap,
+      rtmBid: gap > 0 ? Math.min(bid, gap) : 0,
+      surplus: gap > 0 ? Math.max(0, gap - bid) : 0,
+      deficit: gap < 0 ? gap : 0,
+      single: bid, block: 0, reserved: 0,
     };
   });
   const AX = { fontSize: 11, fill: cv("--muted") };
@@ -92,47 +138,89 @@ export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
   const head = "border border-white/10 px-1 py-1.5 text-center text-[11px] font-semibold";
   const label = "border border-white/10 px-2 py-2 text-center text-[11px] font-semibold";
   const cell = "num border px-1 py-1.5 text-center text-[11.5px]";
-  // block + mx-auto: every input box sits in the middle of its column; the number box's up/down arrows
-  // are hidden (they keep space on the right and push the value left), so the value is centred too.
-  const inp = "num mx-auto block h-6 w-full max-w-[52px] rounded border bg-card px-1 text-center text-[11px] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+  const inp = "num h-6 w-full max-w-[52px] rounded border bg-card px-1 text-center text-[11px]";
   const isNow = (i: number) => live && i === nowB;
   const cols = `calc((100% - ${AXW}px) * ${PANEL_COLS / 20} - ${AXW}px) calc((100% - ${AXW}px) * ${(20 - PANEL_COLS) / 20} + ${2 * AXW}px)`;
   const unit = 100 / 20;
 
-  // ── Actions ──
-  const [busy, setBusy] = useState(false);
-  const bid = async () => {
-    if (!d) return;
-    const q: Record<string, number> = {};
-    for (let i = 0; i < BLOCKS; i++) if (ticked(i)) { const v = bidVal(i); if (v != null && v > 0) q[String(i + 1)] = v; }
-    const n = Object.keys(q).length, mw = Object.values(q).reduce((s, v) => s + v, 0);
-    if (!n) { notify("No ticked block has a bid quantity to save."); return; }
-    if (!window.confirm(`Save a ${side} single bid for ${date}: ${n} blocks, ${mw.toFixed(1)} MW in total? It is saved as a new revision with status Pending.`)) return;
-    setBusy(true);
-    try { await saveRtmSingleBid(date, side, q); notify(`${side} single bid saved for ${date}: ${n} blocks (status Pending).`); setRefresh((r) => r + 1); }
-    catch (e) { notify(`Saving the bid failed: ${(e as Error).message}`); }
-    finally { setBusy(false); }
+  const placeBid = async () => {
+    const q: Record<number, number> = {};
+    for (let i = 0; i < BLOCKS; i++) { const v = bidOf(i); if (v > 0) q[i + 1] = v; }
+    if (!Object.keys(q).length) { notify("No open block has a bid quantity."); return; }
+    const bidBlocks = Object.keys(q).map(Number);
+    const params = Object.fromEntries(PARAM_KEYS.filter(rowOnOf).map((k) => [k, Object.fromEntries(bidBlocks.map((b) => [b, parOf(k, b - 1)]))]));
+    const exclude_plants = PLANTS.filter((p) => plantOn[p.name] === false).map((p) => p.name);
+    try {
+      const s = await saveRtmSingleBid(date, side as BidSide, { qty: q, ...params, exclude_plants });
+      notify(`${side} bid saved: revision ${s.revision}, ${Object.keys(q).length} blocks, pending approval.`);
+      setQty({}); setPar({}); setSel({}); setRefresh((n) => n + 1);
+    } catch (e) { notify(`Bid failed: ${(e as Error).message}`); }
   };
   const withdraw = async () => {
-    if (!window.confirm(`Withdraw the latest Pending single bid of ${date}?`)) return;
-    setBusy(true);
-    try { await withdrawRtmSingleBid(date); notify(`The latest Pending single bid of ${date} was withdrawn.`); setRefresh((r) => r + 1); }
-    catch (e) { notify(`Withdrawing the bid failed: ${(e as Error).message}`); }
-    finally { setBusy(false); }
+    try {
+      const s = await withdrawRtmSingleBid(date);
+      notify(`Revision ${s.revision} withdrawn.`); setRefresh((n) => n + 1);
+    } catch (e) { notify(`Withdraw failed: ${(e as Error).message}`); }
   };
-
-  const btn = (text: string, color: string, onClick?: () => void, disabled = false) => (
-    <button key={text} type="button" disabled={disabled} onClick={onClick ?? (() => notify(`${text} will be connected to the API.`))}
-      className="h-8 w-full rounded-md text-[12.5px] font-medium text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50" style={{ background: color }}>{text}</button>
+  const review = (decision: "Approved" | "Rejected") => async () => {
+    try {
+      const s = await reviewRtmSingleBid(date, decision);
+      notify(`Revision ${s.revision} ${decision.toLowerCase()}.`); setRefresh((n) => n + 1);
+    } catch (e) { notify(`${decision === "Approved" ? "Approve" : "Reject"} failed: ${(e as Error).message}`); }
+  };
+  // CSV of the 96 blocks; Upload reads the same columns back (block + any of bid_mw and the parameters).
+  const download = () => {
+    const rows = Array.from({ length: BLOCKS }, (_, i) => [i + 1, blockTime(i), day.price[i], bidOf(i), ...PARAM_KEYS.map((k) => parOf(k, i))].join(","));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([[CSV_COLS.join(","), ...rows].join("\n")], { type: "text/csv" }));
+    a.download = `rtm-single-bid-${date}-${side}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const upload = async (file: File) => {
+    const [header = "", ...lines] = (await file.text()).trim().split(/\r?\n/);
+    const col = header.split(",").map((h) => h.trim().toLowerCase());
+    const at = (name: string) => col.indexOf(name);
+    if (at("block") < 0) { notify("Upload failed: the CSV needs a 'block' column."); return; }
+    const nq: Record<number, number> = {}, np: Partial<Record<ParamKey, Record<number, number>>> = {};
+    let n = 0;
+    for (const line of lines) {
+      const v = line.split(",").map((x) => Number(x.trim()));
+      const i = v[at("block")] - 1;
+      if (!(i >= 0 && i < BLOCKS)) continue;
+      const read = (name: string) => (at(name) >= 0 && Number.isFinite(v[at(name)]) ? v[at(name)] : undefined);
+      const b = read("bid_mw");
+      if (b !== undefined) nq[i] = b;
+      for (const k of PARAM_KEYS) { const x = read(k); if (x !== undefined) (np[k] ??= {})[i] = x; }
+      n++;
+    }
+    setQty((q) => ({ ...q, ...nq }));
+    setPar((p) => Object.fromEntries(PARAM_KEYS.map((k) => [k, { ...p[k], ...np[k] }])));
+    setSel((s) => ({ ...s, ...Object.fromEntries(Object.keys(nq).map((i) => [i, true])) }));
+    notify(`Uploaded ${n} blocks from ${file.name}. Review and press Bid to save.`);
+  };
+  const actions: Record<string, () => void> = {
+    Bid: placeBid, "Withdraw Bid": withdraw, "Get Latest Data": () => setRefresh((n) => n + 1),
+    Approve: review("Approved"), Reject: review("Rejected"), Download: download,
+  };
+  const btn = (label: string, color: string, outline = false) => (
+    <button key={label} type="button" onClick={actions[label] ?? (() => notify(`${label} will be connected to the API.`))}
+      className="h-8 w-full rounded-md text-[12.5px] font-medium shadow-sm transition-opacity hover:opacity-90"
+      style={outline ? { border: `1px solid ${color}`, color } : { background: color, color: "#fff" }}>{label}</button>
   );
   const check = (on: boolean, onChange: (v: boolean) => void, disabled = false) => (
     <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" />
   );
-  /** A row the API has no field for: its label, then "-" in every block. */
-  const naRow = (name: string) => (
-    <tr key={name}>
-      <td colSpan={4} className={label} style={darkStyle}>{name}</td>
-      {blocks.map((i) => <td key={i} className={cn(cell, "text-muted-foreground", isNow(i) && "bg-[color:var(--pos-soft)]")}>{NA}</td>)}
+  const inputRow = (key: ParamKey, name: string, tone?: string, toggle = true) => (
+    <tr key={key}>
+      <td colSpan={toggle ? 3 : 4} className={label} style={darkStyle}>{name}</td>
+      {toggle && <td className={cn(label, "px-0")} style={darkStyle}>{check(rowOnOf(key), (v) => setRowOn((r) => ({ ...r, [key]: v })))}</td>}
+      {blocks.map((i) => (
+        <td key={i} className={cn(cell, isNow(i) && "bg-[color:var(--pos-soft)]")}>
+          <input type="number" aria-label={`${name} block ${i + 1}`} value={parOf(key, i)} disabled={!open(i) || !rowOnOf(key)}
+            onChange={(e) => setPar((p) => ({ ...p, [key]: { ...p[key], [i]: Number(e.target.value) } }))} className={cn(inp, tone, "disabled:opacity-50")} />
+        </td>
+      ))}
     </tr>
   );
   const valueRow = (name: string, value: (i: number) => ReactNode, style?: React.CSSProperties, className?: string) => (
@@ -142,52 +230,63 @@ export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
     </tr>
   );
 
-  const plants = d?.plants ?? [];
   // Table 2: the plants with a bid in the window.
-  const bidPlants = plants.filter((p) => blocks.some((i) => (num(p.bid[i]) ?? 0) > 0));
-
-  if (!d) {
-    return (
-      <div className="rounded-xl border bg-card p-6 text-center text-[12.5px] text-muted-foreground">
-        {error ? `Could not load the RTM single bid: ${error}` : "Loading the RTM single bid…"}
-      </div>
-    );
-  }
+  const bidPlants = PLANTS.map((p, k) => ({ ...p, k })).filter((p) => blocks.some((i) => open(i) && day.plantBid[p.k][i] > 0));
 
   return (
     <div className="flex flex-col gap-3">
+      {!res && (
+        <div className="rounded-lg border px-3 py-2 text-[12.5px]" style={{ background: error ? "var(--neg-soft)" : "var(--info-soft)" }}>
+          {error ?? "Loading the RTM single bid…"}
+        </div>
+      )}
       <div className="overflow-x-auto rounded-xl border bg-card p-3">
         <div className="min-w-[1180px]">
           <div className="grid" style={{ gridTemplateColumns: cols }}>
             {/* Left panel */}
             <div className="flex min-w-0 flex-col gap-2.5 pr-3">
               <div className={dark} style={darkStyle}>
-                {/* No API for RLDC SG / DC yet */}
                 <div className="font-semibold">RLDC</div>
-                <div className="num mt-1 text-[15px]">{NA}(SG) / {NA}(DC)</div>
+                <div className="num mt-1 text-[15px]">{NA}</div>
               </div>
               <div className={cn(dark, "text-center")} style={darkStyle}>
-                {/* No API for the IDF switch yet: nothing picked, active "-" */}
                 <div className="font-semibold">IDF Forecast Switch</div>
                 <div className="mt-2 inline-flex w-full rounded-md bg-white/90 p-0.5">
                   {(["Auto", "Manual"] as const).map((m) => (
-                    <button key={m} type="button" onClick={() => notify("The IDF forecast switch has no API yet.")} className="flex-1 rounded py-1 text-[12px] font-medium text-slate-500">{m}</button>
+                    <button key={m} type="button" onClick={() => setIdf(m)}
+                      className={cn("flex-1 rounded py-1 text-[12px] font-medium", idf === m ? "text-white" : "text-slate-500")}
+                      style={idf === m ? { background: cv("--demand") } : undefined}>{m}</button>
                   ))}
                 </div>
-                <div className="mt-1.5 text-right text-[11px]">Active in system: <b>{NA}</b></div>
+                <div className="mt-1.5 text-right text-[11px]">Active in system: <b>{idf}</b></div>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={() => notify("Upload will be connected to the API.")} className="inline-flex h-8 items-center justify-center gap-1 rounded-md border text-[12px] hover:bg-accent"><Upload className="h-3.5 w-3.5" />Upload</button>
+                <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex h-8 items-center justify-center gap-1 rounded-md border text-[12px] hover:bg-accent"><Upload className="h-3.5 w-3.5" />Upload</button>
+                <input ref={fileRef} type="file" accept=".csv,text/csv" aria-label="Upload bid CSV" className="hidden"
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
                 {btn("Download", cv("--c-ipp"))}
               </div>
-              {btn("Get Latest Data", cv("--c-isgs"), () => setRefresh((r) => r + 1), busy)}
+              <button type="button" onClick={() => limitRef.current?.click()} className="inline-flex h-8 items-center justify-center gap-1 rounded-md border text-[12px] hover:bg-accent"><Upload className="h-3.5 w-3.5" />Upload Market Limits</button>
+              <input ref={limitRef} type="file" accept=".csv,text/csv" aria-label="Upload market limit CSV" className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) uploadMarketLimit(f)
+                    .then((r) => { notify(`Market limits uploaded: ${r.total_inserted} rows.`); setRefresh((n) => n + 1); })
+                    .catch((err: Error) => notify(`Market limit upload failed: ${err.message}`));
+                }} />
+              {btn("Get Latest Data", cv("--c-isgs"))}
               <div className="grid grid-cols-2 gap-2">
-                <select aria-label="Bid side" value={side} onChange={(e) => setSide(e.target.value as Side)} className="h-8 rounded-md border bg-card px-2 text-[12px]"><option>Sell</option><option>Buy</option></select>
-                <select aria-label="Bid mode" value={NA} disabled className="h-8 rounded-md border bg-card px-2 text-[12px] disabled:opacity-60"><option>{NA}</option></select>
+                <select aria-label="Bid side" value={side} onChange={(e) => setSide(e.target.value)} className="h-8 rounded-md border bg-card px-2 text-[12px]"><option>Sell</option><option>Buy</option></select>
+                <select aria-label="Bid mode" value={mode} onChange={(e) => setMode(e.target.value)} className="h-8 rounded-md border bg-card px-2 text-[12px]"><option>No change</option><option>Change</option></select>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {btn("Bid", cv("--c-isgs"), bid, busy)}
-                {btn("Withdraw Bid", cv("--neg"), withdraw, busy)}
+                {btn("Bid", cv("--c-isgs"))}
+                {btn("Withdraw Bid", cv("--neg"))}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {btn("Approve", cv("--pos"))}
+                {btn("Reject", cv("--neg"), true)}
               </div>
             </div>
 
@@ -225,8 +324,8 @@ export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
                       const rows: [string, string, string][] = [
                         ["Forecast", lg("deskForecast"), fx(p.forecast)], ["Supply", lg("totalSupply"), fx(p.supply)],
                         ["Surplus", lg("surplus"), p.gap == null ? NA : fx(p.gap > 0 ? p.gap : 0)], ["Deficit", lg("deficit"), p.gap == null ? NA : fx(p.gap < 0 ? p.gap : 0)],
-                        ["Single Bid Qty", lg("singleBidQty"), fx(p.single)], ["Block Bid Qty", lg("blockBidQty"), NA],
-                        ["Reserved", lg("reserved"), NA], ["RTM-Bid", lg("rtmBid"), fx(p.proposed)],
+                        ["Single Bid Qty", lg("singleBidQty"), fx(p.single)], ["Block Bid Qty", lg("blockBidQty"), fx(p.block)],
+                        ["Reserved", lg("reserved"), fx(p.reserved)], ["RTM-Bid", lg("rtmBid"), fx(p.rtmBid)],
                       ];
                       return (
                         <div className="rounded-lg border bg-card px-3 py-2 text-[12px] shadow-md">
@@ -279,12 +378,12 @@ export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
                   <th className={head}>Central / State</th>
                   <th className={head}>PX Price (Rs/MWh)</th>
                   <th className={head}>Plant Name</th>
-                  <th className={head}>{NA}</th>
+                  <th className={head}>{check(PLANTS.every((p) => plantOn[p.name] ?? true), (v) => setPlantOn(Object.fromEntries(PLANTS.map((p) => [p.name, v]))))}</th>
                   {blocks.map((i) => {
                     const [a, b] = blockTime(i).split("-");
                     return (
                       <th key={i} className={head} style={isNow(i) ? { background: "var(--pos-soft)", color: "hsl(var(--foreground))" } : undefined}>
-                        <span className="inline-block w-full max-w-[40px] rounded px-1 text-[10.5px] font-bold text-white" style={{ background: !open(i) ? cv("--c-isgs") : cv("--demand") }}>{i + 1}</span>
+                        <span className="inline-block w-full max-w-[40px] rounded px-1 text-[10.5px] font-bold text-white" style={{ background: live && i < nowB ? cv("--c-isgs") : cv("--demand") }}>{i + 1}</span>
                         <div className="num mt-0.5">{a}</div><div className="leading-none">-</div><div className="num">{b}</div>
                       </th>
                     );
@@ -292,43 +391,38 @@ export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
                 </tr>
               </thead>
               <tbody>
-                {/* Bid volume (API: the saved bid, else the proposal): checkbox + quantity per block; blocks before the first open one are locked */}
+                {/* Bid volume: checkbox + quantity per block */}
                 <tr className="bg-[color:var(--pos-soft)]">
                   <td colSpan={3} className={label} style={darkStyle}>Bid Volume →</td>
-                  <td className={cn(label, "px-0")} style={darkStyle}>
-                    {check(blocks.filter(open).every((i) => sel[i] ?? true), (v) => setSel((s) => ({ ...s, ...Object.fromEntries(blocks.filter(open).map((i) => [i, v])) })))}
-                  </td>
+                  <td className={cn(label, "px-0")} style={darkStyle}>{check(!!rowOn.bid, (v) => setRowOn((r) => ({ ...r, bid: v })))}</td>
                   {blocks.map((i) => (
                     <td key={i} className={cn(cell, "font-semibold text-[color:var(--ch-pos)]")}>
                       <div className="flex flex-col items-center gap-0.5">
-                        {check(ticked(i), (v) => setSel((s) => ({ ...s, [i]: v })), !open(i))}
-                        <input type="number" aria-label={`Bid volume block ${i + 1}`} disabled={!open(i)} value={bidVal(i) ?? ""} placeholder={NA}
+                        {check(open(i) && (sel[i] ?? true), (v) => setSel((s) => ({ ...s, [i]: v })), !open(i))}
+                        <input type="number" aria-label={`Bid volume block ${i + 1}`} disabled={!open(i)} value={open(i) ? qty[i] ?? day.bid[i] : 0}
                           onChange={(e) => setQty((q) => ({ ...q, [i]: Number(e.target.value) }))} className={cn(inp, "disabled:opacity-50")} />
                       </div>
                     </td>
                   ))}
                 </tr>
-                {naRow("Forceful Buy →")}
-                {naRow("Set Min Sell Price →")}
-                {naRow("Must Sell Percent →")}
-                {naRow("(N-1) Quantum →")}
-                {valueRow("RTM Forecasted Price (Rs/MWh) →", (i) => (num(d.price_rs_mwh[i]) == null ? NA : Math.round(d.price_rs_mwh[i])), { background: cv("--c-isgs"), color: "#fff" }, "font-medium")}
-                {naRow("Buffer Price →")}
-                {naRow("Reserved For →")}
-                {naRow("Block Bid Volume (MW) →")}
-                {/* Plants (API plant split): green when the price clears the plant's PX price, red otherwise */}
-                {plants.length === 0 && (
-                  <tr><td colSpan={4 + blocks.length} className="border px-2 py-3 text-center text-[12px] text-muted-foreground">No plant split from the API for {side}.</td></tr>
-                )}
-                {plants.map((p) => (
-                  <tr key={p.plant} className="hover:bg-accent/40">
-                    <td className={cn(cell, "font-sans")}>{p.category || NA}</td>
-                    <td className={cell}>{p.rate_rs_mwh ?? NA}</td>
-                    <td className="border px-1 py-1.5 text-center text-[11.5px]">{p.plant || NA}</td>
-                    <td className="border text-center text-[11.5px] text-muted-foreground">{NA}</td>
+                {inputRow("forceful_buy", "Forceful Buy →")}
+                {inputRow("min_sell_price", "Set Min Sell Price →", "text-[color:var(--ch-neg)]")}
+                {inputRow("must_sell_pct", "Must Sell Percent →")}
+                {valueRow("(N-1) Quantum →", (i) => day.n1[i])}
+                {valueRow("RTM Forecasted Price (Rs/MWh) →", (i) => day.price[i], { background: cv("--c-isgs"), color: "#fff" }, "font-medium")}
+                {inputRow("buffer_price", "Buffer Price →", undefined, false)}
+                {valueRow("Reserved For →", () => "0.0")}
+                {valueRow("Block Bid Volume (MW) →", () => "0.0")}
+                {/* Plants: their share of the bid; green when the price clears the plant's PX price, red otherwise */}
+                {PLANTS.map((p, k) => (
+                  <tr key={p.name} className="hover:bg-accent/40">
+                    <td className={cn(cell, "font-sans")}>{p.cat}</td>
+                    <td className={cell}>{p.px}</td>
+                    <td className="border px-1 py-1.5 text-center text-[11.5px]">{p.name}</td>
+                    <td className="border text-center">{check(plantOn[p.name] ?? true, (v) => setPlantOn((s) => ({ ...s, [p.name]: v })))}</td>
                     {blocks.map((i) => {
-                      const v = num(p.bid[i]), price = num(d.price_rs_mwh[i]);
-                      return <td key={i} className={cn(cell, v != null && v > 0 && price != null && (price >= p.rate_rs_mwh ? "text-[color:var(--ch-pos)]" : "text-[color:var(--ch-neg)]"), (v == null || v === 0) && "text-muted-foreground", isNow(i) && "bg-[color:var(--pos-soft)]")}>{f1(v)}</td>;
+                      const v = open(i) ? day.plantBid[k][i] : 0;
+                      return <td key={i} className={cn(cell, v > 0 && (day.price[i] >= p.px ? "text-[color:var(--ch-pos)]" : "text-[color:var(--ch-neg)]"), v === 0 && "text-muted-foreground", isNow(i) && "bg-[color:var(--pos-soft)]")}>{v > 0 ? v.toFixed(1) : 0}</td>;
                     })}
                   </tr>
                 ))}
@@ -353,34 +447,44 @@ export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
           <tbody>
             <tr className="font-semibold">
               <td colSpan={3} className="border px-2 py-1.5 text-center text-[12px]">Total Bid Volume →</td>
-              {blocks.map((i) => <Fragment key={i}><td className={cell}>{f1(bidOf(i))}</td><td className={cn(cell, "text-muted-foreground")}>{NA}</td></Fragment>)}
+              {blocks.map((i) => <Fragment key={i}><td className={cell}>{bidOf(i).toFixed(1)}</td><td className={cell}>{NA}</td></Fragment>)}
             </tr>
             {bidPlants.map((p) => (
-              <tr key={p.plant}>
-                <td className="border px-2 py-1.5 text-center text-[12px]">{p.plant || NA}</td>
-                <td className="border px-2 py-1.5 text-center text-[12px]">{p.category || NA}</td>
-                <td className={cell}>{p.rate_rs_mwh ?? NA}</td>
+              <tr key={p.name}>
+                <td className="border px-2 py-1.5 text-center text-[12px]">{p.name}</td>
+                <td className="border px-2 py-1.5 text-center text-[12px]">{p.cat}</td>
+                <td className={cell}>{p.px}</td>
                 {blocks.map((i) => {
-                  const v = num(p.bid[i]);
-                  return <Fragment key={i}><td className={cn(cell, v != null && v > 0 && "font-semibold text-[color:var(--ch-pos)]")}>{f1(v)}</td><td className={cn(cell, "text-muted-foreground")}>{NA}</td></Fragment>;
+                  const v = open(i) ? day.plantBid[p.k][i] : 0;
+                  return <Fragment key={i}><td className={cn(cell, v > 0 && "font-semibold text-[color:var(--ch-pos)]")}>{v.toFixed(1)}</td><td className={cell}>{v > 0 ? p.px : NA}</td></Fragment>;
                 })}
               </tr>
             ))}
-            {/* The saved bid's trail when the API has one; "-" for anything it does not send */}
             {([
-              ["Exchange Split:", NA],
-              ["Revision No", savedField(d.saved, "revision", "revision_no", "rev")],
-              ["Prepared By", savedField(d.saved, "prepared_by", "created_by")],
-              ["Prepared At", savedField(d.saved, "prepared_at", "created_at")],
-              ["Approved/Rejected By", savedField(d.saved, "approved_by", "rejected_by")],
-              ["Approved/Rejected Time", savedField(d.saved, "approved_at", "rejected_at")],
-              ["Status", savedField(d.saved, "status")],
-            ] as [string, string][]).map(([n, v]) => (
+              ["Exchange Split:", () => saved?.exchange_split ?? NA, undefined],
+              ["Revision No", () => (saved ? String(saved.revision) : NA), { background: "var(--neg-soft)", color: cv("--neg") }],
+              ["Prepared By", () => saved?.prepared_by ?? NA, undefined],
+              ["Prepared At", () => (saved ? istTime(saved.prepared_at) : NA), undefined],
+              ["Approved/Rejected By", () => saved?.reviewed_by ?? NA, undefined],
+              ["Approved/Rejected Time", () => (saved?.reviewed_at ? istTime(saved.reviewed_at) : NA), undefined],
+            ] as [string, () => string, React.CSSProperties | undefined][]).map(([n, f, st]) => (
               <tr key={n}>
                 <td colSpan={3} className="border px-2 py-1.5 text-center text-[12px] font-medium" style={n === "Revision No" ? { background: "var(--warn-soft)" } : undefined}>{n}</td>
-                {blocks.map((i) => <td key={i} colSpan={2} className={cn(cell, "font-sans", v === NA && "text-muted-foreground")}>{v}</td>)}
+                {blocks.map((i) => <td key={i} colSpan={2} className={cn(cell, "font-sans")} style={st}>{f()}</td>)}
               </tr>
             ))}
+            <tr>
+              <td colSpan={3} className="border px-2 py-1.5 text-center text-[12px] font-medium">Status</td>
+              {blocks.map((i) => (
+                <td key={i} colSpan={2} className="border px-1 py-1.5 text-center">
+                  {saved?.qty[i] != null ? (
+                    <span className="inline-block whitespace-nowrap rounded px-2 py-0.5 text-[10.5px] font-medium text-white" style={{ background: cv(({ Pending: "--c-hydro", Approved: "--pos", Rejected: "--neg" } as Record<string, string>)[saved.status] ?? "--muted") }}>
+                      {saved.status}
+                    </span>
+                  ) : NA}
+                </td>
+              ))}
+            </tr>
           </tbody>
         </table>
       </div>
