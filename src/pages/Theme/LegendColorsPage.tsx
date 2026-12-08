@@ -54,7 +54,7 @@ export function LegendColorsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl pb-10">
+    <div className="pb-10">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Legend colours</h1>

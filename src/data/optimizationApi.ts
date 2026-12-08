@@ -125,7 +125,8 @@ export interface RtmRunResult {
 }
 
 async function optJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await authFetch(`${OPT_BASE}${path}`, { ...init, headers: { accept: "application/json" } });
+  // Keep a caller's headers (e.g. content-type for a JSON body) next to accept.
+  const res = await authFetch(`${OPT_BASE}${path}`, { ...init, headers: { accept: "application/json", ...(init?.headers as Record<string, string> | undefined) } });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(typeof err.detail === "string" ? err.detail : err.detail?.message ?? JSON.stringify(err.detail));
@@ -143,6 +144,26 @@ export async function fetchRtmDesk(date: string): Promise<RtmDesk> {
 }
 /** Runs the rolling RTM schedule now (from the next gate closure, today) and saves it. */
 export const runRtmSchedule = () => optJson<RtmRunResult>("/rtm-schedule/run?save=true", { method: "POST" });
+
+// ── RTM single bid (GET / POST /optimization/rtm-single-bid, POST …/withdraw) ──────────────────
+/** 96 blocks per array. `proposed` is the scheduler's bid MW per block, `plants[].bid` its split by
+ *  plant (Sell only), `saved` the latest saved bid of the date (null when none). */
+export interface RtmSingleBid {
+  ts_date: string; side: "Sell" | "Buy"; first_open_block: number;
+  demand: number[]; supply: number[]; gap: number[]; price_rs_mwh: number[]; proposed: number[];
+  plants: { plant: string; category: string; rate_rs_mwh: number; bid: number[] }[];
+  saved: Record<string, unknown> | null;
+}
+export const fetchRtmSingleBid = (date: string, side: "Sell" | "Buy") =>
+  optJson<RtmSingleBid>(`/rtm-single-bid?target_date=${date}&side=${side}`);
+/** Saves a single bid: a new revision with status Pending. `qty`: block (1–96) → MW. */
+export const saveRtmSingleBid = (target_date: string, side: "Sell" | "Buy", qty: Record<string, number>) =>
+  optJson<Record<string, unknown>>("/rtm-single-bid", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target_date, side, qty }),
+  });
+/** Withdraws the latest Pending single bid of a date. */
+export const withdrawRtmSingleBid = (target_date: string) =>
+  optJson<Record<string, unknown>>(`/rtm-single-bid/withdraw?target_date=${target_date}`, { method: "POST" });
 
 export function getCachedApiResponse(tf: HorizonId = "da", method?: OptMethod): OptApiResponse | null {
   const m = method ?? _method;

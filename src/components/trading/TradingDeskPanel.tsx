@@ -771,6 +771,8 @@ export function TradingDeskPanel() {
   const date = dateBy[market] ?? (market === "rtm" ? today : addDays(today, 1));
   const setDate = (d: string) => setDateBy((s) => ({ ...s, [market]: d }));
   const [notice, setNotice] = useState<string | null>(null);
+  // RTM · IEX Single bid reports its own API status for the badge.
+  const [singleStatus, setSingleStatus] = useState("Loading…");
   const nowB = istNowBlock();
   const live = date === today;
 
@@ -834,8 +836,8 @@ export function TradingDeskPanel() {
             <button type="button" aria-label="Next day" onClick={() => setDate(addDays(date, 1))} className="grid h-6 w-6 place-items-center rounded-md border bg-card hover:bg-accent"><ArrowRight className="h-3.5 w-3.5" /></button>
             {live && <span className="num text-[11px] text-muted-foreground">· Block {nowB + 1}</span>}
           </div>
-          <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: useDesk ? "var(--pos-soft)" : "var(--warn-soft)" }}>
-            {useDesk ? (deskData ? "Live data" : deskError ? "No data" : "Loading…") : view === "single" && market === "rtm" && exchange === "IEX" ? "Proxy data" : "No API yet"}
+          <span className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: useDesk || (view === "single" && market === "rtm" && exchange === "IEX" && singleStatus === "Live data") ? "var(--pos-soft)" : "var(--warn-soft)" }}>
+            {useDesk ? (deskData ? "Live data" : deskError ? "No data" : "Loading…") : view === "single" && market === "rtm" && exchange === "IEX" ? singleStatus : "No API yet"}
           </span>
         </div>
       </div>
@@ -852,8 +854,8 @@ export function TradingDeskPanel() {
           </Panel>
         )}
         {view === "sched" && (!useDesk || deskData) && <SchedulingView {...props} desk={deskData} onRun={useDesk ? runScheduling : undefined} />}
-        {/* RTM · IEX Single bid: the exchange desk's screen on proxy data (no single-bid API yet) */}
-        {view === "single" && (market === "rtm" && exchange === "IEX" ? <RtmSingleBidView date={date} nowB={nowB} live={live} notify={setNotice} /> : <SingleBidView {...props} />)}
+        {/* RTM · IEX Single bid: the exchange desk's screen from the RTM single-bid API */}
+        {view === "single" && (market === "rtm" && exchange === "IEX" ? <RtmSingleBidView date={date} nowB={nowB} live={live} notify={setNotice} onStatus={setSingleStatus} /> : <SingleBidView {...props} />)}
         {view === "singleApp" && <SingleBidView {...props} approval />}
         {view === "block" && <BlockBidView {...props} />}
         {view === "blockApp" && <BlockBidView {...props} approval />}
