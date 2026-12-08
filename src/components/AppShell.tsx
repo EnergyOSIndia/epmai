@@ -138,7 +138,7 @@ export function AppShell() {
   // analytics view, so it claims the full window too.
   const isHorizonLongTerm = (pathname === "/horizon" || isModulePage) && planTf === "lt";
   // Pages that lay out every module or every horizon use the full window; focused pages stay capped.
-  const fullWidth = isCommand || isModulesIndex || pathname === "/snapshot" || pathname.endsWith("/row") || isHorizonCalendar || isHorizonLongTerm || isCellTuneup || isCellForecastAcc || isCellSupplyBifurcation || isCellMiOverview || isCellOpt || isCellZone || isCellTradeDesk;
+  const fullWidth = isCommand || isModulesIndex || pathname === "/snapshot" || pathname.endsWith("/row") || isHorizonCalendar || isHorizonLongTerm || isCellTuneup || isCellForecastAcc || isCellSupplyBifurcation || isCellMiOverview || isCellOpt || isCellZone || isCellTradeDesk || pathname === "/theme/legends";
 
   return (
     <TooltipProvider delayDuration={150}>

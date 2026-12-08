@@ -118,7 +118,7 @@ const DEFS = [
   ["singleBidQty", "Single Bid Qty", "trading", "bar", "#C92A2A", "#FF8787", "RTM single bid"],
   ["blockBidQty", "Block Bid Qty", "trading", "bar", "#1971C2", "#74C0FC", "RTM single bid"],
   ["reserved", "Reserved", "trading", "bar", "#F59F00", "#FFD43B", "RTM single bid"],
-  ["rtmBid", "RTM-Bid", "trading", "bar", "#7048E8", "#B197FC", "RTM single bid"],
+  ["rtmBid", "RTM-Bid", "trading", "bar", "#166534", "#51CF66", "RTM single bid"],
   ["curtailment", "Curtailment achieved", "trading", "bar", "#0CA678", "#63E6BE", "Demand response"],
   ["drTarget", "DR target", "trading", "dash", "#E8590C", "#FFA94D", "Demand response"],
 
