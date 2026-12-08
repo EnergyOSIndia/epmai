@@ -145,25 +145,67 @@ export async function fetchRtmDesk(date: string): Promise<RtmDesk> {
 /** Runs the rolling RTM schedule now (from the next gate closure, today) and saves it. */
 export const runRtmSchedule = () => optJson<RtmRunResult>("/rtm-schedule/run?save=true", { method: "POST" });
 
-// ── RTM single bid (GET / POST /optimization/rtm-single-bid, POST …/withdraw) ──────────────────
-/** 96 blocks per array. `proposed` is the scheduler's bid MW per block, `plants[].bid` its split by
- *  plant (Sell only), `saved` the latest saved bid of the date (null when none). */
-export interface RtmSingleBid {
-  ts_date: string; side: "Sell" | "Buy"; first_open_block: number;
-  demand: number[]; supply: number[]; gap: number[]; price_rs_mwh: number[]; proposed: number[];
-  plants: { plant: string; category: string; rate_rs_mwh: number; bid: number[] }[];
-  saved: Record<string, unknown> | null;
+// ── RTM single bid (GET/POST /optimization/rtm-single-bid, POST …/withdraw) ──
+export type BidSide = "Sell" | "Buy";
+export interface RtmBidPlant { plant: string; category: string; rate_rs_mwh: number; bid: number[] }
+export interface RtmSavedBid {
+  revision: number; status: string; side: BidSide; prepared_by: string; prepared_at: string;
+  qty: (number | null)[]; plants: RtmBidPlant[];
+  forceful_buy: (number | null)[]; min_sell_price: (number | null)[];
+  must_sell_pct: (number | null)[]; buffer_price: (number | null)[];
+  reviewed_by: string | null; reviewed_at: string | null;
+  /** e.g. "IEX-100_PXIL-0" */
+  exchange_split: string | null;
 }
-export const fetchRtmSingleBid = (date: string, side: "Sell" | "Buy") =>
+/** 96 blocks. proposed = the final gap's surplus (Sell) or deficit (Buy); plants = the sell split,
+ *  costliest plant first, each bid at its own rate. first_open_block (1-based) is null for a past date. */
+export interface RtmSingleBid {
+  ts_date: string; side: BidSide; first_open_block: number | null;
+  demand: number[]; supply: number[]; gap: number[]; price_rs_mwh: number[];
+  proposed: number[]; plants: RtmBidPlant[]; saved: RtmSavedBid | null;
+  /** The desk's approved forecasted price where uploaded (market limit), else price_rs_mwh. */
+  forecast_price_rs_mwh?: number[];
+  market_limit?: RtmMarketLimit;
+}
+
+/** GET /optimization/market-limit: 96 values per field, null where no Approved upload. */
+export interface RtmMarketLimit {
+  ceiling_price: (number | null)[]; buffer_price: (number | null)[]; n_1: (number | null)[];
+  noc_buy_mw: (number | null)[]; noc_sell_mw: (number | null)[]; forecasted_price: (number | null)[];
+}
+
+/** POST /optimization/market-limit/upload-csv: the desk's market-limit CSV (user-service m-limit columns). */
+export const uploadMarketLimit = (file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  return optJson<{ total_inserted: number }>("/market-limit/upload-csv", { method: "POST", body: form });
+};
+export const fetchRtmSingleBid = (date: string, side: BidSide) =>
   optJson<RtmSingleBid>(`/rtm-single-bid?target_date=${date}&side=${side}`);
-/** Saves a single bid: a new revision with status Pending. `qty`: block (1–96) → MW. */
-export const saveRtmSingleBid = (target_date: string, side: "Sell" | "Buy", qty: Record<string, number>) =>
-  optJson<Record<string, unknown>>("/rtm-single-bid", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ target_date, side, qty }),
+/** Each map is block (1-96) → value. Saved as a new revision with status Pending. */
+export interface RtmBidBody {
+  qty: Record<number, number>;
+  forceful_buy?: Record<number, number>; min_sell_price?: Record<number, number>;
+  must_sell_pct?: Record<number, number>; buffer_price?: Record<number, number>;
+  exclude_plants?: string[];
+  /** Exchange -> % (adds up to 100); default IEX 100, PXIL 0. */
+  exchange_split?: Record<string, number>;
+}
+export const saveRtmSingleBid = (date: string, side: BidSide, bid: RtmBidBody) =>
+  authFetch(`${OPT_BASE}/rtm-single-bid`, {
+    method: "POST", headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({ target_date: date, side, ...bid }),
+  }).then(async (res) => {
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail));
+    }
+    return (await res.json()) as RtmSavedBid;
   });
-/** Withdraws the latest Pending single bid of a date. */
-export const withdrawRtmSingleBid = (target_date: string) =>
-  optJson<Record<string, unknown>>(`/rtm-single-bid/withdraw?target_date=${target_date}`, { method: "POST" });
+export const withdrawRtmSingleBid = (date: string) =>
+  optJson<RtmSavedBid>(`/rtm-single-bid/withdraw?target_date=${date}`, { method: "POST" });
+export const reviewRtmSingleBid = (date: string, decision: "Approved" | "Rejected") =>
+  optJson<RtmSavedBid>(`/rtm-single-bid/review?target_date=${date}&decision=${decision}`, { method: "POST" });
 
 export function getCachedApiResponse(tf: HorizonId = "da", method?: OptMethod): OptApiResponse | null {
   const m = method ?? _method;
