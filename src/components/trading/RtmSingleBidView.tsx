@@ -11,7 +11,7 @@
 // from the desk's market-limit upload (GET /optimization/market-limit).
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChevronLeft, ChevronRight, Menu, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, Menu, Upload } from "lucide-react";
 import { cv } from "@/components/chart/colors";
 import { lg } from "@/theme/legendColors";
 import { BLOCKS, blockTime as startTime } from "@/lib/blocks";
@@ -138,7 +138,9 @@ export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
   const head = "border border-white/10 px-1 py-1.5 text-center text-[11px] font-semibold";
   const label = "border border-white/10 px-2 py-2 text-center text-[11px] font-semibold";
   const cell = "num border px-1 py-1.5 text-center text-[11.5px]";
-  const inp = "num h-6 w-full max-w-[52px] rounded border bg-card px-1 text-center text-[11px]";
+  // block + mx-auto: every input box sits in the middle of its column; the number box's up/down arrows
+  // are hidden (they keep space on the right and push the value left), so the value is centred too.
+  const inp = "num mx-auto block h-6 w-full max-w-[52px] rounded border bg-card px-1 text-center text-[11px] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
   const isNow = (i: number) => live && i === nowB;
   const cols = `calc((100% - ${AXW}px) * ${PANEL_COLS / 20} - ${AXW}px) calc((100% - ${AXW}px) * ${(20 - PANEL_COLS) / 20} + ${2 * AXW}px)`;
   const unit = 100 / 20;
@@ -233,13 +235,11 @@ export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
   // Table 2: the plants with a bid in the window.
   const bidPlants = PLANTS.map((p, k) => ({ ...p, k })).filter((p) => blocks.some((i) => open(i) && day.plantBid[p.k][i] > 0));
 
+  // While the API answers (or if it fails) the screen stays in place, blurred, with one message over it
+  // instead of an extra notice row above it.
   return (
-    <div className="flex flex-col gap-3">
-      {!res && (
-        <div className="rounded-lg border px-3 py-2 text-[12.5px]" style={{ background: error ? "var(--neg-soft)" : "var(--info-soft)" }}>
-          {error ?? "Loading the RTM single bid…"}
-        </div>
-      )}
+    <div className="relative">
+    <div className={cn("flex flex-col gap-3", !res && "pointer-events-none select-none blur-[3px]")} aria-busy={!res && !error}>
       <div className="overflow-x-auto rounded-xl border bg-card p-3">
         <div className="min-w-[1180px]">
           <div className="grid" style={{ gridTemplateColumns: cols }}>
@@ -488,6 +488,16 @@ export function RtmSingleBidView({ date, nowB, live, notify, onStatus }: {
           </tbody>
         </table>
       </div>
+    </div>
+    {!res && (
+      <div className="absolute inset-0 z-20 flex items-start justify-center rounded-xl bg-background/40 pt-40">
+        <div className="flex items-center gap-2 rounded-lg border bg-card px-4 py-3 text-[13px] font-medium shadow-lg"
+          style={error ? { background: "var(--neg-soft)" } : undefined}>
+          {!error && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
+          {error ? `Could not load the RTM single bid: ${error}` : "Loading the RTM single bid…"}
+        </div>
+      </div>
+    )}
     </div>
   );
 }
