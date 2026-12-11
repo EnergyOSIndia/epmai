@@ -75,9 +75,9 @@ export function CellPage() {
   // and exchange picked above it) filling the window: today, or the current week's / month's average day.
   if (mod === "mi" && !activeSub && isMiTf(tf)) return <MarketOverviewChart key={tf} tf={tf} />;
 
-  // Market Intelligence → Intra-day → Price forecast band: the IEX market forecast (price-forecast-graph API),
+  // Market Intelligence → Intra-day / Day-ahead → Price forecast band: the IEX market forecast (price-forecast-graph API),
   // full window.
-  if (mod === "mi" && tab === "mcp" && tf === "id") return <MarketForecastPanel />;
+  if (mod === "mi" && tab === "mcp" && (tf === "id" || tf === "da")) return <MarketForecastPanel key={tf} tf={tf} />;
 
   // Optimization & Scheduling → Intra-day → Exchange: the exchange trading desk (RTM / DAM / GDAM /
   // HPDAM), full window. UI with sample data until its APIs are connected.

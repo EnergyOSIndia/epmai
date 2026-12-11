@@ -79,6 +79,27 @@ async function loadZoneLine(zone: ZoneId, dataId: number, from: string, to: stri
       put(b.block, b.Actual_demand, manual ? b.Forecasted_Manual_demand : b.Forecasted_demand, b.udm,
         manual ? b.Manual_mape : b.mape ?? b.System_mape);
     }
+  } else if (dataId === 102150 && !division) {
+    // Long term, a discom: zone-demand/average has no 102150, so average zone-demand/data's days here
+    // (one request per calendar year), block by block over the days that have each value.
+    const chunks: { from: string; to: string }[] = [];
+    for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) {
+      chunks.push({ from: y === Number(from.slice(0, 4)) ? from : `${y}-01-01`, to: y === Number(to.slice(0, 4)) ? to : `${y}-12-31` });
+    }
+    const parts = await Promise.all(chunks.map((c) => getJson(`${base}/data`, { ...q, from_date: c.from, to_date: c.to })));
+    const sums = Array.from({ length: 4 }, () => Array.from({ length: BLOCKS }, () => ({ s: 0, n: 0 })));
+    const add = (k: number, b: number, v: unknown) => { const x = num(v); if (x != null) { sums[k][b - 1].s += x; sums[k][b - 1].n++; } };
+    for (const json of parts) {
+      for (const d of (json.data as { blocks?: DataBlock[] }[] | undefined) ?? []) {
+        for (const blk of d.blocks ?? []) {
+          if (blk.block < 1 || blk.block > BLOCKS) continue;
+          add(0, blk.block, blk.Actual_demand); add(1, blk.block, manual ? blk.Forecasted_Manual_demand : blk.Forecasted_demand);
+          add(2, blk.block, blk.udm); add(3, blk.block, manual ? blk.Manual_mape : blk.mape ?? blk.System_mape);
+        }
+      }
+    }
+    const mean = (k: number, i: number) => (sums[k][i].n ? sums[k][i].s / sums[k][i].n : null);
+    for (let i = 0; i < BLOCKS; i++) put(i + 1, mean(0, i), mean(1, i), mean(2, i), mean(3, i));
   } else {
     const json = await getJson(`${base}/average`, q);
     line.periodMape = periodMape(json.summary as Summary | undefined);

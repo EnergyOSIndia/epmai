@@ -49,8 +49,8 @@ const PERIODS: Partial<Record<TfId, () => Period[]>> = {
   wk: () => [weekAhead(1), weekAhead(2)],
   mo: () => [monthAhead(1), monthAhead(2)],
 };
-// Year ahead: the season box plot (YearSeasonSpark).
-export const hasDemandPlanSpark = (tf: TfId) => tf in PERIODS || tf === "yr";
+// Year ahead: the season box plot (YearSeasonSpark); Long term: the same nine seasons over the 2026-2031 period (102150).
+export const hasDemandPlanSpark = (tf: TfId) => tf in PERIODS || tf === "yr" || tf === "lt";
 
 // One request per period for the whole session (the grid re-renders often).
 const loads = new Map<string, Promise<MeanDemandData | null>>();
@@ -65,6 +65,7 @@ const LABEL_H = 12;
 export function DemandPlanSpark({ tf, fallback, height = 20 }: { tf: TfId; fallback?: ChartSpec; height?: number }) {
   const periods = useMemo(() => PERIODS[tf]?.() ?? [], [tf]);
   if (tf === "yr") return <YearSeasonSpark fallback={fallback} height={height} />;
+  if (tf === "lt") return <YearSeasonSpark longTerm fallback={fallback} height={height} />;
   if (periods.length === 1) return <PeriodChart tf={tf} period={periods[0]} fallback={fallback} height={height} />;
   return <CompareChart periods={periods} fallback={fallback} height={height} />;
 }

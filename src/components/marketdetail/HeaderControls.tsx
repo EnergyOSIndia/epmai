@@ -8,7 +8,7 @@ const LABEL = "text-[10px] font-semibold uppercase tracking-wider text-muted-for
 
 /** ‹ date › (back freely, forward up to tomorrow — the day-ahead market) and the BLOCK dropdown,
  *  styled like the exchange toggles. A spinner shows while the date loads. */
-export function HeaderControls({ date, block, loading, onDate, onBlock, nav, extra }: {
+export function HeaderControls({ date, block, loading, onDate, onBlock, nav, extra, maxDate }: {
   /** Week / Month / Year ahead: their period navigator, shown in place of the date. */
   nav?: ReactNode;
   /** After the block picker (e.g. the Sync button). */
@@ -18,8 +18,10 @@ export function HeaderControls({ date, block, loading, onDate, onBlock, nav, ext
   loading: boolean;
   onDate: (iso: string) => void;
   onBlock: (b: number) => void;
+  /** Last date the day navigator reaches (default: tomorrow). */
+  maxDate?: string;
 }) {
-  const tomorrow = (() => { const d = parseIso(getTodayDate()); d.setDate(d.getDate() + 1); return isoOf(d); })();
+  const tomorrow = maxDate ?? (() => { const d = parseIso(getTodayDate()); d.setDate(d.getDate() + 1); return isoOf(d); })();
   return (
     <div className="flex items-center gap-2.5">
         {nav ?? <DayNavigator date={date} onChange={onDate} canNext={date < tomorrow} className="h-8 rounded-md border-border bg-card text-foreground [&_button]:h-6 [&_button]:w-6 [&_button]:rounded [&_button:hover]:bg-accent [&_button:hover]:text-foreground" />}

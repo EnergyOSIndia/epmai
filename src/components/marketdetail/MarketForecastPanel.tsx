@@ -1,9 +1,11 @@
-// Market Intelligence → Intra-day → Price forecast band: the IEX market forecast, laid out exactly like
+// Market Intelligence → Intra-day / Day-ahead → Price forecast band: the IEX market forecast, laid out exactly like
 // Market Detail (same toolbar, date / block controls, market rows, Highcharts charts, tooltip, legend and
 // table cards) — one exchange (IEX, the only one with forecasts) and the forecast series only:
 // Buy / Sell bars, MCP and MCV. The table cards show Forecast / Actual / MAPE for the chosen block
 // (Block) or the day so far (Average).
-// Data: GET /price-forecast-graph (data_id 102100, exchange IEX) — one request for all four markets.
+// Data: GET /price-forecast-graph (exchange IEX) — one request for all markets. Intra-day: data_id 102100,
+// today (RTM up to the current block). Day-ahead: data_id 102110, opens on tomorrow, up to today + 7 days;
+// it has no RTM (DAM / GDAM / HPDAM only).
 // Anything the API has no value for shows "-".
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle } from "lucide-react";
@@ -11,6 +13,7 @@ import { HeaderControls } from "./HeaderControls";
 import { CARD, LABEL_W, MarketRow } from "./MarketRow";
 import { Toggle } from "./ExchangeToggles";
 import { BLOCKS, MARKETS, MIN_ROW_H, getCurrentBlock, getTodayDate, type BlockPoint, type Exchange, type Market, type MarketDetailData } from "./marketDetailData";
+import { isoOf, parseIso } from "@/components/weeksupply/weekSupplyData";
 import { fetchPriceForecastGraph, type PfBlock, type PriceForecastGraph } from "@/data/priceForecastGraph";
 
 const EXCHANGE: Exchange = "IEX";
@@ -75,8 +78,13 @@ function ForecastTable({ market, values }: { market: Market; values: Record<stri
   );
 }
 
-export function MarketForecastPanel() {
-  const [date, setDate] = useState(getTodayDate);
+/** Today + `n` days (YYYY-MM-DD). */
+const plusDays = (n: number) => { const d = parseIso(getTodayDate()); d.setDate(d.getDate() + n); return isoOf(d); };
+
+export function MarketForecastPanel({ tf = "id" }: { tf?: "id" | "da" }) {
+  const dayAhead = tf === "da";
+  const dataId = dayAhead ? 102110 : 102100;
+  const [date, setDate] = useState(() => (dayAhead ? plusDays(1) : getTodayDate()));
   const [block, setBlock] = useState(getCurrentBlock);
   const [table, setTable] = useState(true);
   const [mode, setMode] = useState<"block" | "average">("block");
@@ -88,12 +96,12 @@ export function MarketForecastPanel() {
   useEffect(() => {
     let alive = true;
     setLoading(true); setError(null);
-    fetchPriceForecastGraph(date, 102100, EXCHANGE)
+    fetchPriceForecastGraph(date, dataId, EXCHANGE)
       .then((d) => { if (alive) setRes({ date, data: d }); })
       .catch((e: Error) => { if (alive) { setError(e.message); setRes(null); } })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [date]);
+  }, [date, dataId]);
 
   const days = useMemo(() => {
     const m = new Map<Market, PriceForecastGraph["iex_graph"][number]["dates"][number] | undefined>();
@@ -106,6 +114,13 @@ export function MarketForecastPanel() {
     const empty = () => toPoints(undefined);
     return Object.fromEntries(MARKETS.map((m) => [m, { IEX: toPoints(days.get(m)?.blocks), PXIL: empty(), HPX: empty() }])) as MarketDetailData;
   }, [res, days]);
+
+  // Day-ahead has no RTM: its rows are the markets the API sent (DAM / GDAM / HPDAM when it sent none).
+  const markets = useMemo<readonly Market[]>(() => {
+    if (!dayAhead) return MARKETS;
+    const sent = MARKETS.filter((m) => days.has(m));
+    return sent.length ? sent : MARKETS.filter((m) => m !== "RTM");
+  }, [dayAhead, days]);
 
   const valuesOf = (m: Market) => {
     const day = days.get(m);
@@ -151,7 +166,7 @@ export function MarketForecastPanel() {
     >
       {/* Toolbar: date and block on the left; the exchange (IEX only), Table and Block / Average on the right. */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2">
-        <HeaderControls date={date} block={block} loading={loading} onDate={setDate} onBlock={(b) => { setBlock(b); setMode("block"); }} />
+        <HeaderControls date={date} block={block} loading={loading} onDate={setDate} maxDate={dayAhead ? plusDays(7) : undefined} onBlock={(b) => { setBlock(b); setMode("block"); }} />
         <div className="flex items-center gap-1.5">
           <Toggle on label="IEX" onClick={() => {}} locked />
           <span className="mx-1.5 h-5 w-px bg-border" />
@@ -183,7 +198,7 @@ export function MarketForecastPanel() {
         </div>
         {detail && (
           <div className="flex flex-col" style={{ gap: GAP }}>
-            {MARKETS.map((m) => (
+            {markets.map((m) => (
               <MarketRow
                 key={m} market={m} exchanges={[EXCHANGE]} data={detail} pointWidth={pointWidth} currentBlock={currentBlock} height={rowH}
                 only={ONLY} after={table ? <ForecastTable market={m} values={valuesOf(m)} /> : undefined}

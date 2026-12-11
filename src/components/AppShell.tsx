@@ -106,7 +106,7 @@ export function AppShell() {
   // Optimization & Scheduling → Intra-day → Exchange is the trading desk: wide session tables.
   const isCellTradeDesk = isCell && cellMod === "opt" && cellTab === "exchange" && (location.search as { m?: string }).m === "id";
   // Market Intelligence → Intra-day → Price forecast band is the full-width market forecast.
-  const isCellMiForecast = isCell && cellMod === "mi" && cellTab === "mcp" && (location.search as { m?: string }).m === "id";
+  const isCellMiForecast = isCell && cellMod === "mi" && cellTab === "mcp" && ["id", "da"].includes((location.search as { m?: string }).m ?? "");
   // Demand → Zone-wise demand (Intra-day … Month ahead): the full-window zone forecast page.
   const cellTfNow = isCell ? (location.search as { m?: string }).m ?? readLocalTf("epm.m") : null;
   const isCellZone = isCell && cellMod === "demand" && cellTab === "zone" && ["id", "da", "wk", "mo"].includes(cellTfNow ?? "");
