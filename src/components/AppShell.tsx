@@ -105,6 +105,8 @@ export function AppShell() {
   const isCellOpt = isCell && cellMod === "opt";
   // Optimization & Scheduling → Intra-day → Exchange is the trading desk: wide session tables.
   const isCellTradeDesk = isCell && cellMod === "opt" && cellTab === "exchange" && (location.search as { m?: string }).m === "id";
+  // Market Intelligence → Intra-day → Price forecast band is the full-width market forecast.
+  const isCellMiForecast = isCell && cellMod === "mi" && cellTab === "mcp" && (location.search as { m?: string }).m === "id";
   // Demand → Zone-wise demand (Intra-day … Month ahead): the full-window zone forecast page.
   const cellTfNow = isCell ? (location.search as { m?: string }).m ?? readLocalTf("epm.m") : null;
   const isCellZone = isCell && cellMod === "demand" && cellTab === "zone" && ["id", "da", "wk", "mo"].includes(cellTfNow ?? "");
@@ -138,7 +140,7 @@ export function AppShell() {
   // analytics view, so it claims the full window too.
   const isHorizonLongTerm = (pathname === "/horizon" || isModulePage) && planTf === "lt";
   // Pages that lay out every module or every horizon use the full window; focused pages stay capped.
-  const fullWidth = isCommand || isModulesIndex || pathname === "/snapshot" || pathname.endsWith("/row") || isHorizonCalendar || isHorizonLongTerm || isCellTuneup || isCellForecastAcc || isCellSupplyBifurcation || isCellMiOverview || isCellOpt || isCellZone || isCellTradeDesk || pathname === "/theme/legends";
+  const fullWidth = isCommand || isModulesIndex || pathname === "/snapshot" || pathname.endsWith("/row") || isHorizonCalendar || isHorizonLongTerm || isCellTuneup || isCellForecastAcc || isCellSupplyBifurcation || isCellMiOverview || isCellOpt || isCellZone || isCellTradeDesk || isCellMiForecast || pathname === "/theme/legends";
 
   return (
     <TooltipProvider delayDuration={150}>

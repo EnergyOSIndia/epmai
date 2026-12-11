@@ -5,6 +5,7 @@
 // RTM → Scheduling reads the RTM scheduler (GET /optimization/rtm-schedule) and "Run Scheduling" runs it.
 // Only API data is shown: anything without an API yet (the other markets and views, RLDC revision, IDF
 // switch, bids, trades) shows "-", and those action buttons only show a notice until their APIs are ready.
+import { toast } from "sonner";
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Download, Menu, RotateCw, Send } from "lucide-react";
@@ -792,14 +793,22 @@ export function TradingDeskPanel() {
   const deskData = useDesk && desk?.date === date ? desk.data : undefined;
   const deskError = deskFailure?.date === date ? deskFailure.message : null;
   const runScheduling = async () => {
-    if (!live) { setNotice("Run Scheduling plans today from the next gate closure; switch the trade date to today."); return; }
-    setNotice("Running RTM scheduling…");
+    // Run Scheduling: the toast (bottom-right) shows progress and result; the notice strip shows the result only.
+    if (!live) {
+      const msg = "Run Scheduling plans today from the next gate closure; switch the trade date to today.";
+      setNotice(msg); toast.warning(msg); return;
+    }
+    setNotice(null); // the strip shows only the result; the toast shows progress
+    const id = toast.loading("Running RTM scheduling…");
     try {
       const r = await runRtmSchedule();
-      setNotice(`RTM scheduling done: blocks ${r.from.block}–${r.to.block}, ${r.plants_moved.length} plants stepped, buy ${r.buy_mu} MU, sell ${r.sell_mu} MU.`);
+      const detail = `Blocks ${r.from.block}–${r.to.block}, ${r.plants_moved.length} plants stepped, buy ${r.buy_mu} MU, sell ${r.sell_mu} MU.`;
+      setNotice(`RTM scheduling done: ${detail}`);
+      toast.success("RTM scheduling done", { id, description: detail });
       setDeskRefresh((n) => n + 1);
     } catch (e) {
       setNotice(`RTM scheduling failed: ${(e as Error).message}`);
+      toast.error("RTM scheduling failed", { id, description: (e as Error).message });
     }
   };
 

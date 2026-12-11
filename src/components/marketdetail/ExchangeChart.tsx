@@ -17,8 +17,10 @@ const TICKS = Array.from({ length: 24 }, (_, i) => 1 + i * 4); // 1, 5, 9 … 93
  *  lines on ₹/MWh (right, fixed 0–10k). The current block is shaded when `currentBlock` is set.
  *  `onOpen`: clicking the plot (not the legend or menu) opens the chart full size.
  *  `tooltipOutside` false keeps the tooltip inside the chart (needed in the pop-up). */
-export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height, onOpen, tooltipOutside = true, compact = false }: {
+export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height, onOpen, tooltipOutside = true, compact = false, only }: {
   exchange: Exchange;
+  /** Show only these series (by name, e.g. Buy / Sell / MCP / MCV for a forecast); default all. */
+  only?: readonly string[];
   /** Month-calendar boxes: no axis labels, grid, legend or export menu. */
   compact?: boolean;
   height: number;
@@ -32,6 +34,8 @@ export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height
   // Highcharts shows "No data available" over the axes. Blocks sent as 0 are data — flat lines.
   const hasData = data.some((d) => d.buyMW !== null);
   const hasMW = data.some((d) => d.buyMW || d.sellMW || d.mcvMW || d.acvMW);
+  // Price axis: 0–10k as usual; higher (in 5k steps) when a price goes above 10k (e.g. HPDAM ~20k).
+  const priceTop = Math.max(10000, Math.ceil(Math.max(0, ...data.map((d) => Math.max(d.mcpPrice ?? 0, d.acpPrice ?? 0))) / 5000) * 5000);
   // Kept in a ref so a new callback each render doesn't rebuild the chart options.
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
@@ -84,7 +88,7 @@ export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height
         },
         {
           title: { text: undefined }, labels: { style: AXIS }, opposite: true, lineWidth: 0,
-          min: 0, max: 10000, tickPositions: [0, 5000, 10000], gridLineWidth: 0,
+          min: 0, max: priceTop, tickPositions: [0, priceTop / 2, priceTop], gridLineWidth: 0,
         },
       ],
       legend: {
@@ -128,6 +132,7 @@ export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height
         { ...line, name: "MCV", color: cfg.MCV.color, data: seriesOf("mcvMW"), yAxis: 0, lineWidth: 1.5, dashStyle: "Dash" },
       ],
     };
+    if (only) o.series = (o.series as { name?: string }[]).filter((s) => only.includes(s.name ?? "")) as ChartOptions["series"];
     if (compact) {
       o.chart = { ...o.chart, spacing: [2, 0, 0, 0] };
       o.legend = { enabled: false };
@@ -137,7 +142,7 @@ export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height
       o.yAxis = (o.yAxis as object[]).map((a) => ({ ...a, labels: { enabled: false }, gridLineWidth: 0 }));
     }
     return o;
-  }, [exchange, data, pointWidth, currentBlock, hasData, hasMW, height, clickable, tooltipOutside, compact]);
+  }, [exchange, data, pointWidth, currentBlock, hasData, hasMW, priceTop, height, clickable, tooltipOutside, compact, only]);
 
   // Remount when the left axis switches between fitted and the fixed empty 0–4: a chart update
   // keeps the old max / tickPositions, which squashed real data into 0–4.
