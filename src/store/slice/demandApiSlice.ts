@@ -273,6 +273,8 @@ export const fetchMeanDemandForecast = createAsyncThunk<MeanDemandData, { data_i
     async ({ data_id, from_date, to_date }) => {
         // Intra-day (102100): no mean-demand-forecast; the Demand_forcast API has it (System and Manual).
         if (data_id === 102100) return loadIntradayForecast(from_date, to_date);
+        // Long term, a month or season: mean-demand-forecast averages only the whole saved period.
+        if (data_id === 102150 && !(from_date === "2026-11-01" && to_date === "2031-10-31")) return loadLongTermRange(from_date, to_date);
         const query = new URLSearchParams({ data_id: String(data_id), location_id: "10030", from_date, to_date });
         const res = await authFetch(`${BASE_URL}mean-demand-forecast?${query.toString()}`, {
             headers: { accept: "*/*" },
@@ -346,6 +348,47 @@ async function loadIntradayForecast(from_date: string, to_date: string): Promise
     const system = line(sys), manual = line(man);
     if (!system && !manual) return empty;
     return { ...empty, period: from_date, status: "running", system, manual };
+}
+
+/** Long term (102150) over any range (a month, a season), averaged block by block here.
+ *  Forecast: demand-forcast's daily rows (Demand_forcast repeats the whole period's average day for
+ *  every date at 102150, so it can't tell months apart). Actual / Roastering / UDM: Demand_forcast's
+ *  days that show actuals; MAPE is worked out from that actual and this forecast. */
+async function loadLongTermRange(from_date: string, to_date: string): Promise<MeanDemandData> {
+    const empty: MeanDemandData = { dataId: 102150, from: from_date, to: to_date, period: "", status: "not_found", system: null, manual: null };
+    const rowsOf = async (by: "System" | "Manual"): Promise<DemandApiResponse["rows"]> => {
+        const query = new URLSearchParams({ data_id: "102150", from_date, to_date, location_id: "10030", forcasted_by: by, table: "daily" });
+        const json = await fetchJson<DemandApiResponse>(`${BASE_URL}demand-forcast/?${query.toString()}`, "Failed to fetch long-term forecast");
+        return json.rows ?? [];
+    };
+    type Day = DayAheadApiResponse["days"][number];
+    const actualDays = async (): Promise<Day[]> => {
+        const query = new URLSearchParams({ data_id: "102150", from_date, to_date, location_id: "10030", forecasted_by: "System" });
+        const res = await authFetch(`${BASE_URL}Demand_forcast?${query.toString()}`, { headers: { accept: "*/*" } });
+        if (!res.ok) return [];
+        const json = (await res.json()) as DayAheadApiResponse & { status?: string };
+        return json.status === "error" ? [] : (json.days ?? []).filter((d) => d.show_actuals && d.blocks?.length);
+    };
+    const mean = (vals: number[]) => (vals.length ? vals.reduce((a, v) => a + v, 0) / vals.length : NaN);
+    const blockAvg = (rows: DemandApiResponse["rows"]) => {
+        if (!rows.length) return null;
+        const out = Array.from({ length: 96 }, (_, i) => mean(rows.map((r) => Number(r[`block_${i + 1}`])).filter((v) => !Number.isNaN(v))));
+        return out.some((v) => Number.isNaN(v)) ? null : out;
+    };
+    const [sysRows, manRows, act] = await Promise.all([rowsOf("System"), rowsOf("Manual").catch(() => []), actualDays().catch(() => [] as Day[])]);
+    const col = (pick: (b: Day["blocks"][number]) => number | null | undefined) => {
+        if (!act.length) return null;
+        const out = Array.from({ length: 96 }, (_, i) => mean(act.map((d) => d.blocks.find((b) => b.block === i + 1)).map((b) => (b ? pick(b) : null)).filter((v): v is number => v != null).map(Number)));
+        return out.some((v) => Number.isNaN(v)) ? null : out;
+    };
+    const actual = col((b) => b.actual_value), roastering = col((b) => b.roastering), udm = col((b) => b.udm);
+    const line = (forecast: number[] | null): MeanForecastLine | null => forecast && {
+        forecast, actual, roastering, udm, periodMape: null,
+        mape: actual ? actual.map((a, i) => (a ? (Math.abs(a - forecast[i]) / a) * 100 : 0)) : null,
+    };
+    const system = line(blockAvg(sysRows)), manual = line(blockAvg(manRows));
+    if (!system && !manual) return empty;
+    return { ...empty, period: "", status: "running", system, manual };
 }
 
 // 4. Year-ahead Thunk (data_id=102140). Cache-first: the saved IndexedDB copy is used when there
@@ -443,10 +486,42 @@ export const fetchWeatherAverage = createAsyncThunk<
 // fetched one calendar year at a time and merged in date order. Cache-first like the year ahead.
 export const fetchLongTermDemandForecast = createAsyncThunk<
     { data: DemandCalendarData; changed: boolean },
-    (DemandQueryParams & { sync?: boolean }) | undefined
+    (DemandQueryParams & { sync?: boolean; discom?: "central" | "east" | "west"; division?: number | null }) | undefined
 >("demand/fetchLongTermDemandForecast", async (params) => {
     const from = params?.from_date ?? "2026-11-01";
-    const to = params?.to_date ?? "2031-12-31";
+    let to = params?.to_date ?? "2031-12-31";
+    const discom = params?.discom;
+    if (discom) {
+        // A discom (zone-demand/data) or one of its divisions (division-demand/data): one row of 96
+        // blocks per day, like demand-forcast's daily table. Their reach is today + 5 years.
+        const max = new Date(); max.setFullYear(max.getFullYear() + 5);
+        const maxIso = `${max.getFullYear()}-${String(max.getMonth() + 1).padStart(2, "0")}-${String(max.getDate()).padStart(2, "0")}`;
+        if (to > maxIso) to = maxIso;
+        const division = params?.division ?? null;
+        const path = division ? "division-demand/data" : "zone-demand/data";
+        const chunks: { from_date: string; to_date: string }[] = [];
+        for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) {
+            chunks.push({ from_date: y === Number(from.slice(0, 4)) ? from : `${y}-01-01`, to_date: y === Number(to.slice(0, 4)) ? to : `${y}-12-31` });
+        }
+        const base: Record<string, string> = division
+            ? { state: "MP", discom, location_id: String(division), data_id: String(params?.data_id ?? 102150), forecasted_by: params?.forcasted_by ?? "System" }
+            : { discom, data_id: String(params?.data_id ?? 102150), forecasted_by: params?.forcasted_by ?? "System" };
+        const key = `longterm:${path}:${new URLSearchParams({ ...base, from_date: from, to_date: to }).toString()}`;
+        type DayBlocks = { date: string; blocks?: { block: number; Forecasted_demand?: number | null }[] };
+        const { value: rows, changed } = await cachedJson(key, async () => {
+            const parts = await Promise.all(chunks.map(async ({ from_date, to_date }) => {
+                const query = new URLSearchParams({ ...base, from_date, to_date });
+                const json = await fetchJson<{ data?: DayBlocks[] }>(`${BASE_URL}${path}?${query.toString()}`, "Failed to fetch long-term forecast");
+                return (json.data ?? []).filter((d) => d.blocks?.length).map((d) => {
+                    const row = { ts_date: d.date } as DemandApiResponse["rows"][number];
+                    for (const b of d.blocks!) if (b.block >= 1 && b.block <= 96) row[`block_${b.block}`] = Number(b.Forecasted_demand) || 0;
+                    return row;
+                });
+            }));
+            return parts.flat().sort((a, b) => a.ts_date.localeCompare(b.ts_date));
+        }, params?.sync);
+        return { data: transformDemandRows(rows), changed };
+    }
     const base = {
         data_id: String(params?.data_id ?? 102150),
         location_id: String(params?.location_id ?? 10030),

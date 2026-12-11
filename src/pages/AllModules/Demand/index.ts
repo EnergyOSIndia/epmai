@@ -6,7 +6,7 @@ import { DemandDayAhead, DemandDayAheadModule } from "./DemandDayAhead";
 import { DemandWeekAhead, DemandWeekAheadModule } from "./DemandWeekAhead";
 import { DemandMonthAhead, DemandMonthAheadModule } from "./DemandMonthAhead";
 import { DemandYearAhead, DemandYearAheadModule } from "./DemandYearAhead";
-import { DemandLongTerm, DemandLongTermModule } from "./DemandLongTerm";
+import { DemandLongTermModule } from "./DemandLongTerm";
 
 /** Every Demand page: Overview plus one per horizon (Plan = Planning horizon, Module = All modules). */
 export const DEMAND_PAGES: ModulePages = {
@@ -20,6 +20,8 @@ export const DEMAND_PAGES: ModulePages = {
     wk: { Plan: DemandWeekAhead, Module: DemandWeekAheadModule },
     mo: { Plan: DemandMonthAhead, Module: DemandMonthAheadModule },
     yr: { Plan: DemandYearAhead, Module: DemandYearAheadModule },
-    lt: { Plan: DemandLongTerm, Module: DemandLongTermModule },
+    // Planning horizon Long term: the same average-day Forecast page (2026–2031 period); All modules
+    // and Details keep the load-profile / box-plot grids.
+    lt: { Plan: () => createElement(DemandPeriodForecast, { kind: "longterm" }), Module: DemandLongTermModule },
   },
 };

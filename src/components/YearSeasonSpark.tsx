@@ -3,7 +3,7 @@ import { NOW } from "@/data/engine";
 import type { ChartSpec } from "@/data/model";
 import type { DemandCalendarData, Season } from "@/store/features/demandTypes";
 import { useAppDispatch } from "@/store/hooks";
-import { fetchSeasons, fetchYearDemandForecast } from "@/store/slice/demandApiSlice";
+import { fetchLongTermDemandForecast, fetchSeasons, fetchYearDemandForecast } from "@/store/slice/demandApiSlice";
 import { Spark } from "@/components/chart/Spark";
 import { formatIso } from "@/pages/AllModules/shared/HorizonControls";
 
@@ -28,13 +28,30 @@ function boxStats(arr: number[]) {
 // One load per window for the session (the grid re-renders often).
 const loads = new Map<string, Promise<Box[] | null>>();
 
+// Long term: the same daily forecast the Long-term grids load (102150, Madhya Pradesh), so the two
+// share one request and cache. Its boxes are the same nine seasons as Year ahead, each pooled over
+// every day of the saved 2026-2031 period (1 Nov 2026 – 31 Oct 2031) that falls in it.
+const LT_FROM = "2026-11-01", LT_TO = "2031-12-31", LT_END = "2031-10-31";
+
 /** Home · Demand Year-ahead cell: the Details Year-ahead Demand Forecast's daily distribution in
  *  miniature — one box per season (from the season API), each the season's days averaged: the mean
  *  of their min, Q1, median, Q3 and max. Just a picture; falls back to `fallback` without data. */
-export function YearSeasonSpark({ fallback, height = 20 }: { fallback?: ChartSpec; height?: number }) {
+export function YearSeasonSpark({ fallback, height = 20, longTerm = false }: { fallback?: ChartSpec; height?: number; longTerm?: boolean }) {
   const dispatch = useAppDispatch();
   const [boxes, setBoxes] = useState<Box[] | null | "none">(null);
   useEffect(() => {
+    if (longTerm) {
+      const key = `lt:${LT_FROM}:${LT_TO}`;
+      if (!loads.has(key)) {
+        loads.set(key, Promise.all([
+          dispatch(fetchLongTermDemandForecast({ data_id: 102150, from_date: LT_FROM, to_date: LT_TO, location_id: 10030, forcasted_by: "System", table: "daily" })).unwrap(),
+          dispatch(fetchSeasons({ start_date: LT_FROM, end_date: LT_END })).unwrap(),
+        ]).then(([y, s]) => longTermSeasonBoxes(y.data, s.seasons)).catch(() => null));
+      }
+      let live = true;
+      loads.get(key)!.then((b) => { if (live) setBoxes(b && b.length ? b : "none"); });
+      return () => { live = false; };
+    }
     const { from, to } = currentYearRange();
     const key = `${from}:${to}`;
     if (!loads.has(key)) {
@@ -46,7 +63,7 @@ export function YearSeasonSpark({ fallback, height = 20 }: { fallback?: ChartSpe
     let live = true;
     loads.get(key)!.then((b) => { if (live) setBoxes(b && b.length ? b : "none"); });
     return () => { live = false; };
-  }, [dispatch]);
+  }, [dispatch, longTerm]);
 
   const scale = useMemo(() => {
     if (!boxes || boxes === "none") return null;
@@ -81,6 +98,32 @@ export function YearSeasonSpark({ fallback, height = 20 }: { fallback?: ChartSpe
       </svg>
     </span>
   );
+}
+
+/** Long term: the season API lists seasons only up to 2028, but each season is the same month-day
+ *  range every year (G1 Winter 01-01..02-28 … G9 Late Winter 12-01..12-31). So each season's range
+ *  is taken from the API and every day of the period in it counts, whatever its year; the boxes run
+ *  G1 → G9, each the mean of its days' box stats. */
+function longTermSeasonBoxes(D: DemandCalendarData, seasons: Season[]): Box[] {
+  const range = new Map<string, { name: string; from: string; to: string }>();
+  for (const s of seasons) {
+    const cur = range.get(s.period_code);
+    // Widest range seen (a leap year's Winter ends 02-29).
+    const from = s.from_date.slice(5), to = s.to_date.slice(5);
+    if (!cur) range.set(s.period_code, { name: s.period_name, from, to });
+    else range.set(s.period_code, { ...cur, from: from < cur.from ? from : cur.from, to: to > cur.to ? to : cur.to });
+  }
+  const out: Box[] = [];
+  for (const [code, r] of [...range.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const days = D.dates.map((d, i) => {
+      const md = d.slice(5);
+      return d >= LT_FROM && d <= LT_END && md >= r.from && md <= r.to && D.dem[i]?.length ? boxStats(D.dem[i]) : null;
+    }).filter((b): b is ReturnType<typeof boxStats> => !!b);
+    if (!days.length) continue;
+    const avg = (k: keyof ReturnType<typeof boxStats>) => days.reduce((t, b) => t + b[k], 0) / days.length;
+    out.push({ name: code + r.name, min: avg("min"), q1: avg("q1"), med: avg("med"), q3: avg("q3"), max: avg("max") });
+  }
+  return out;
 }
 
 /** Each season's days (its from–to dates in the window) → the mean of their daily box stats. */
