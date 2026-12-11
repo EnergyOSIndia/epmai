@@ -6,7 +6,9 @@ export const CARD = "min-w-0 overflow-hidden rounded-[10px] border border-border
 export const LABEL_W = 24;
 
 /** One market: the rotated name, one chart card per active exchange, then `after` (the table card). */
-export function MarketRow({ market, exchanges, data, pointWidth, currentBlock, height, after, onOpen }: {
+export function MarketRow({ market, exchanges, data, pointWidth, currentBlock, height, after, onOpen, only }: {
+  /** Passed to each chart: show only these series. */
+  only?: readonly string[];
   market: Market;
   exchanges: Exchange[];
   data: MarketDetailData;
@@ -14,7 +16,8 @@ export function MarketRow({ market, exchanges, data, pointWidth, currentBlock, h
   currentBlock: number | null;
   height: number;
   after?: ReactNode;
-  onOpen: (e: Exchange) => void;
+  /** Click opens the chart full size; without it the charts aren't clickable. */
+  onOpen?: (e: Exchange) => void;
 }) {
   return (
     <div className="flex gap-2" style={{ height }}>
@@ -23,7 +26,7 @@ export function MarketRow({ market, exchanges, data, pointWidth, currentBlock, h
       </div>
       {exchanges.map((e) => (
         <div key={e} className={CARD + " flex-1"}>
-          <ExchangeChart exchange={e} data={data[market][e]} pointWidth={pointWidth} currentBlock={currentBlock} height={height - 2} onOpen={() => onOpen(e)} />
+          <ExchangeChart exchange={e} data={data[market][e]} pointWidth={pointWidth} currentBlock={currentBlock} height={height - 2} onOpen={onOpen ? () => onOpen(e) : undefined} only={only} />
         </div>
       ))}
       {after}
