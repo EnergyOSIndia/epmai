@@ -14,8 +14,14 @@ function useStats(data: BlockPoint[] | null) {
 
 /** One card of the Market Intelligence week grid (Supply / Demand week style): day, TODAY badge,
  *  peak MCP and cleared energy over the day's market chart. Click the chart to open it full size. */
-export function MarketWeekCard({ title, exchange, data, isToday, currentBlock, isLoading, height, footer, onOpen }: {
+export function MarketWeekCard({ title, exchange, data, isToday, currentBlock, isLoading, height, footer, onOpen, only, actual, overlay, stats: statsData }: {
   title: string;
+  /** Forecast charts: passed to the chart (actual solid, forecast dotted). */
+  only?: readonly string[];
+  actual?: BlockPoint[];
+  overlay?: boolean;
+  /** The values the header chips are worked out from (default `data`). */
+  stats?: BlockPoint[] | null;
   exchange: Exchange;
   data: BlockPoint[] | null;
   isToday: boolean;
@@ -26,7 +32,7 @@ export function MarketWeekCard({ title, exchange, data, isToday, currentBlock, i
   footer?: string;
   onOpen: () => void;
 }) {
-  const stats = useStats(data);
+  const stats = useStats(statsData ?? data);
   const h = height ?? 300;
   const chartH = h - HEAD_H - (footer ? FOOT_H : 0) - 16;
   return (
@@ -52,7 +58,7 @@ export function MarketWeekCard({ title, exchange, data, isToday, currentBlock, i
         {isLoading || !data ? (
           <div className="h-full w-full animate-pulse rounded-md bg-muted" />
         ) : (
-          <ExchangeChart exchange={exchange} data={data} pointWidth={6} currentBlock={currentBlock} height={chartH} onOpen={onOpen} />
+          <ExchangeChart exchange={exchange} data={data} pointWidth={6} currentBlock={currentBlock} height={chartH} onOpen={onOpen} only={only} actual={actual} overlay={overlay} />
         )}
       </div>
       {footer && !isLoading && stats && <div className="px-1 font-mono text-[11px] font-semibold" style={{ height: FOOT_H }}>{footer}</div>}
@@ -63,8 +69,13 @@ export function MarketWeekCard({ title, exchange, data, isToday, currentBlock, i
 /** One day of the Market Intelligence month calendar (Demand / Supply month box style): day
  *  number, peak MCP and cleared energy over a tiny chart. Click opens it full size. Must sit
  *  inside a `.dc-root`. */
-export function MarketMonthBox({ dayNum, exchange, data, isToday, currentBlock, isLoading, chartH, onOpen }: {
+export function MarketMonthBox({ dayNum, exchange, data, isToday, currentBlock, isLoading, chartH, onOpen, only, actual, stats: statsData }: {
   dayNum: number;
+  /** Forecast charts: passed to the chart (actual solid, forecast dotted). */
+  only?: readonly string[];
+  actual?: BlockPoint[];
+  /** The values the header chips are worked out from (default `data`). */
+  stats?: BlockPoint[] | null;
   exchange: Exchange;
   data: BlockPoint[] | null;
   isToday: boolean;
@@ -73,7 +84,7 @@ export function MarketMonthBox({ dayNum, exchange, data, isToday, currentBlock, 
   chartH?: number;
   onOpen: () => void;
 }) {
-  const stats = useStats(data);
+  const stats = useStats(statsData ?? data);
   const h = chartH ?? 95;
   return (
     <div
@@ -91,7 +102,7 @@ export function MarketMonthBox({ dayNum, exchange, data, isToday, currentBlock, 
         {isLoading || !data ? (
           <div className="h-full w-full animate-pulse rounded bg-muted" />
         ) : (
-          <ExchangeChart exchange={exchange} data={data} pointWidth={3} currentBlock={currentBlock} height={h} compact />
+          <ExchangeChart exchange={exchange} data={data} pointWidth={3} currentBlock={currentBlock} height={h} compact only={only} actual={actual} />
         )}
       </div>
     </div>

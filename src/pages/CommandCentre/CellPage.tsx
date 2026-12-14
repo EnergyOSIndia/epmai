@@ -7,6 +7,7 @@ import { Chart, Legend } from "@/components/chart/Chart";
 import { DemandTuneupPanel } from "@/components/DemandTuneupPanel";
 import { TradingDeskPanel } from "@/components/trading/TradingDeskPanel";
 import { MarketForecastPanel } from "@/components/marketdetail/MarketForecastPanel";
+import { ForecastCalendarPage } from "@/components/marketdetail/ForecastCalendarPage";
 import { BlockView, VizView } from "@/components/blocks";
 import { Kpis } from "@/components/Kpis";
 import { PageHead, Section } from "@/components/layout";
@@ -75,9 +76,10 @@ export function CellPage() {
   // and exchange picked above it) filling the window: today, or the current week's / month's average day.
   if (mod === "mi" && !activeSub && isMiTf(tf)) return <MarketOverviewChart key={tf} tf={tf} />;
 
-  // Market Intelligence → Intra-day / Day-ahead → Price forecast band: the IEX market forecast (price-forecast-graph API),
-  // full window.
+  // Market Intelligence → Price forecast band: the IEX market forecast (forecast-graph API). Intra-day /
+  // Day ahead: Market Detail's day layout, full window; Week / Month ahead: its week grid / month calendar.
   if (mod === "mi" && tab === "mcp" && (tf === "id" || tf === "da")) return <MarketForecastPanel key={tf} tf={tf} />;
+  if (mod === "mi" && tab === "mcp" && (tf === "wk" || tf === "mo")) return <ForecastCalendarPage key={tf} kind={tf === "wk" ? "week" : "month"} />;
 
   // Optimization & Scheduling → Intra-day → Exchange: the exchange trading desk (RTM / DAM / GDAM /
   // HPDAM), full window. UI with sample data until its APIs are connected.

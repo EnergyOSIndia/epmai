@@ -17,8 +17,12 @@ const TICKS = Array.from({ length: 24 }, (_, i) => 1 + i * 4); // 1, 5, 9 … 93
  *  lines on ₹/MWh (right, fixed 0–10k). The current block is shaded when `currentBlock` is set.
  *  `onOpen`: clicking the plot (not the legend or menu) opens the chart full size.
  *  `tooltipOutside` false keeps the tooltip inside the chart (needed in the pop-up). */
-export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height, onOpen, tooltipOutside = true, compact = false, only }: {
+export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height, onOpen, tooltipOutside = true, compact = false, only, actual, overlay = false }: {
   exchange: Exchange;
+  /** Forecast charts (with `only`): the actual values, same shape as `data`. Actual is drawn solid
+   *  up to its last block and the forecast dotted after it; `overlay`: both drawn all day. */
+  actual?: BlockPoint[];
+  overlay?: boolean;
   /** Show only these series (by name, e.g. Buy / Sell / MCP / MCV for a forecast); default all. */
   only?: readonly string[];
   /** Month-calendar boxes: no axis labels, grid, legend or export menu. */
@@ -35,7 +39,7 @@ export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height
   const hasData = data.some((d) => d.buyMW !== null);
   const hasMW = data.some((d) => d.buyMW || d.sellMW || d.mcvMW || d.acvMW);
   // Price axis: 0–10k as usual; higher (in 5k steps) when a price goes above 10k (e.g. HPDAM ~20k).
-  const priceTop = Math.max(10000, Math.ceil(Math.max(0, ...data.map((d) => Math.max(d.mcpPrice ?? 0, d.acpPrice ?? 0))) / 5000) * 5000);
+  const priceTop = Math.max(10000, Math.ceil(Math.max(0, ...[...data, ...(actual ?? [])].map((d) => Math.max(d.mcpPrice ?? 0, d.acpPrice ?? 0))) / 5000) * 5000);
   // Kept in a ref so a new callback each render doesn't rebuild the chart options.
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
@@ -133,6 +137,26 @@ export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height
       ],
     };
     if (only) o.series = (o.series as { name?: string }[]).filter((s) => only.includes(s.name ?? "")) as ChartOptions["series"];
+    // Actual vs forecast: each series as its actual (solid, in the legend) and a linked forecast series
+    // (dotted lines; bars faded with a dotted outline). Actual runs up to the last block that has one and
+    // the forecast from there on (the lines meet at that block), or both all day with `overlay`.
+    if (only && actual) {
+      const KEY = { Buy: "buyMW", Sell: "sellMW", MCP: "mcpPrice", MCV: "mcvMW" } as const;
+      const last = overlay ? BLOCKS : actual.reduce((m, d) => (d.buyMW ?? d.sellMW ?? d.mcpPrice ?? d.mcvMW) != null ? Math.max(m, d.block) : m, 0);
+      o.series = (o.series as Record<string, any>[]).flatMap((s) => {
+        const key = KEY[s.name as keyof typeof KEY];
+        if (!key) return [s];
+        const bar = s.type === "column";
+        const act = hasData || actual.some((d) => d[key] != null) ? actual.map((d) => [d.block, d.block <= last ? d[key] : null]) : [];
+        const startF = overlay ? 1 : bar ? last + 1 : Math.max(1, last);
+        const fc = hasData ? data.map((d) => [d.block, d.block >= startF ? (!overlay && !bar && d.block === last ? actual[last - 1]?.[key] ?? d[key] : d[key]) : null]) : [];
+        return [
+          { ...s, data: act, custom: { tip: `${s.name} actual` }, dashStyle: undefined, ...(bar ? {} : { lineWidth: 2 }) },
+          { ...s, data: fc, linkedTo: ":previous", custom: { tip: `${s.name} forecast` }, dashStyle: bar ? "Dot" : "ShortDot",
+            ...(bar ? { opacity: 0.35, borderWidth: 1, borderColor: s.color } : { lineWidth: 2 }) },
+        ];
+      }) as ChartOptions["series"];
+    }
     if (compact) {
       o.chart = { ...o.chart, spacing: [2, 0, 0, 0] };
       o.legend = { enabled: false };
@@ -142,7 +166,7 @@ export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height
       o.yAxis = (o.yAxis as object[]).map((a) => ({ ...a, labels: { enabled: false }, gridLineWidth: 0 }));
     }
     return o;
-  }, [exchange, data, pointWidth, currentBlock, hasData, hasMW, priceTop, height, clickable, tooltipOutside, compact, only]);
+  }, [exchange, data, pointWidth, currentBlock, hasData, hasMW, priceTop, height, clickable, tooltipOutside, compact, only, actual, overlay]);
 
   // Remount when the left axis switches between fitted and the fixed empty 0–4: a chart update
   // keeps the old max / tickPositions, which squashed real data into 0–4.

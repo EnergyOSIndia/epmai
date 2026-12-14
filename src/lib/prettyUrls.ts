@@ -194,3 +194,42 @@ export function upgradeHashUrl(): void {
   const pretty = toBrowser(internal) ?? internal;
   if (pretty.href !== here.href) window.history.replaceState(window.history.state, "", pretty.pathname + pretty.search + pretty.hash);
 }
+
+// ── Page path (the header's "where am I") ───────────────────────────────────────────────────────
+
+const TF_NAME = new Map<string, string>(TFS.map((t) => [t.id, t.name]));
+const MOD_NAME = new Map<string, string>(MODS.map((m) => [m.id, m.name]));
+const TAB_NAME = new Map<string, Map<string, string>>(
+  MODS.map((m) => [m.id, new Map([...(EXTRA_TABS[m.id] ?? []), ...SUBS[m.id]].map((t) => [t.id, t.n]))]),
+);
+const PAGE_NAME: Record<string, string> = {
+  "/overview": "Overview", "/reports": "Report library", "/glossary": "Glossary & guide",
+  "/profile": "Profile", "/theme/legends": "Legend colours",
+};
+
+/** The page's place in the app as names, from its internal path and search, e.g.
+ *  ["Details", "Day-ahead", "Market Intelligence", "Price forecast band"]. `tf` / `mod` are the
+ *  horizon and module a page falls back to when they aren't in the URL (remembered in the browser). */
+export function pageTrail(pathname: string, search: Record<string, unknown>, fallback: { tf?: string | null; mod?: string | null } = {}): string[] {
+  const p = pathname.replace(/\/+$/, "") || "/";
+  const seg = p.split("/").filter(Boolean);
+  const str = (k: string) => (typeof search[k] === "string" ? (search[k] as string) : undefined);
+  const tf = (v: string | null | undefined) => (v ? TF_NAME.get(v) : undefined);
+  const list = (...xs: (string | undefined)[]) => xs.filter((x): x is string => !!x);
+
+  if (p === "/") return ["Home"];
+  if (seg[0] === "cell" && seg[1]) {
+    const t = str("t");
+    return list("Details", tf(str("m") ?? fallback.tf) ?? tf("da"), MOD_NAME.get(seg[1]), t && t !== "overview" ? TAB_NAME.get(seg[1])?.get(t) ?? t : "Overview");
+  }
+  if (p === "/horizon") {
+    const mod = str("mod") ?? fallback.mod ?? "overview";
+    return list("Planning horizon", tf(str("h") ?? fallback.tf), mod === "overview" ? "All modules" : MOD_NAME.get(mod));
+  }
+  if (seg[0] === "modules") {
+    if (!seg[1]) return list("Modules", tf(str("m")));
+    return list("Modules", MOD_NAME.get(seg[1]), tf(str("m") ?? fallback.tf), seg[2] === "row" ? "All horizons" : undefined);
+  }
+  if (p === "/snapshot") return list("Snapshot", tf(str("h") ?? fallback.tf));
+  return [PAGE_NAME[p] ?? seg.map((x) => x.replace(/-/g, " ")).join(" › ")];
+}

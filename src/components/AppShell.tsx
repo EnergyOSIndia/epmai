@@ -1,16 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { BookOpen, FileText, Globe, Home, Loader2 } from "lucide-react";
+import { BookOpen, ChevronRight, FileText, Home, Loader2 } from "lucide-react";
 import { Toaster } from "sonner";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { PanelProvider } from "@/lib/panels";
 import { keepH } from "@/lib/horizon";
+import { pageTrail } from "@/lib/prettyUrls";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/theme/ThemeProvider";
 import { CellTabStrip } from "./CellTabStrip";
 import { DetailsNav } from "./DetailsNav";
-import { Clock } from "./Clock";
 import { HorizonNav } from "./HorizonNav";
 import { HorizonStrip } from "./HorizonStrip";
 import { ModuleRuler } from "./ModuleRuler";
@@ -36,7 +35,6 @@ const readLocalTf = (key: string): string | null => {
 };
 
 export function AppShell() {
-  const [discom, setDiscom] = useState("north");
   const { palette, mode } = useTheme();
   const location = useLocation();
   const { pathname } = location;
@@ -106,7 +104,7 @@ export function AppShell() {
   // Optimization & Scheduling → Intra-day → Exchange is the trading desk: wide session tables.
   const isCellTradeDesk = isCell && cellMod === "opt" && cellTab === "exchange" && (location.search as { m?: string }).m === "id";
   // Market Intelligence → Intra-day → Price forecast band is the full-width market forecast.
-  const isCellMiForecast = isCell && cellMod === "mi" && cellTab === "mcp" && ["id", "da"].includes((location.search as { m?: string }).m ?? "");
+  const isCellMiForecast = isCell && cellMod === "mi" && cellTab === "mcp" && ["id", "da", "wk", "mo"].includes((location.search as { m?: string }).m ?? "");
   // Demand → Zone-wise demand (Intra-day … Month ahead): the full-window zone forecast page.
   const cellTfNow = isCell ? (location.search as { m?: string }).m ?? readLocalTf("epm.m") : null;
   const isCellZone = isCell && cellMod === "demand" && cellTab === "zone" && ["id", "da", "wk", "mo"].includes(cellTfNow ?? "");
@@ -139,6 +137,9 @@ export function AppShell() {
   // The Long-term horizon lays out the full-screen load-profile / box-plot grids and the wide
   // analytics view, so it claims the full window too.
   const isHorizonLongTerm = (pathname === "/horizon" || isModulePage) && planTf === "lt";
+  // The header's page path (from the internal route; horizon / module fall back as the pages do).
+  const trail = pageTrail(pathname, location.search as Record<string, unknown>, { tf: isCell ? cellTf : planTf, mod: planMod });
+
   // Pages that lay out every module or every horizon use the full window; focused pages stay capped.
   const fullWidth = isCommand || isModulesIndex || pathname === "/snapshot" || pathname.endsWith("/row") || isHorizonCalendar || isHorizonLongTerm || isCellTuneup || isCellForecastAcc || isCellSupplyBifurcation || isCellMiOverview || isCellOpt || isCellZone || isCellTradeDesk || isCellMiForecast || pathname === "/theme/legends";
 
@@ -147,14 +148,17 @@ export function AppShell() {
       <PanelProvider>
         <div className="min-h-full">
           <header className="sticky z-30 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85" style={{ top: "env(safe-area-inset-top, 0px)" }}>
-            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 pt-2.5 lg:px-8">
-              {/* Same size as with the old tagline line, so the header layout doesn't shift. */}
-              <Link to="/" search={keepH} className="shrink-0 leading-none sm:min-h-[38px] sm:min-w-[131px]">
-                <span className="condensed block text-lg font-bold tracking-tight">EPM AI</span>
+            {/* The top row spans the whole window in three parts: logo and name on the far left, the main menu
+                in the centre, the page path with theme and profile on the far right (wraps on narrow screens). */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 pt-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-6">
+              {/* EnergyOS logo straight on the header's background (the image is transparent) and the app name.
+                  Dark themes: a light backing, so the navy lettering stays readable. */}
+              <Link to="/" search={keepH} aria-label="EPM AI home" className="flex shrink-0 items-center gap-3 justify-self-start leading-none">
+                <img src="/energyos-logo.webp" alt="EnergyOS" className="h-[42px] w-auto dark:rounded-md dark:bg-white/90 dark:px-1.5 dark:py-0.5" />
+                <span className="condensed block text-xl font-bold tracking-tight">EPM AI</span>
               </Link>
 
-              <nav className="flex flex-wrap items-center gap-1.5" aria-label="Main">
-                {/* Command centre (home) as an icon; the EPM AI logo also goes here. */}
+              <nav className="flex flex-wrap items-center gap-1.5 justify-self-center" aria-label="Main">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Link to="/" search={keepH} aria-label="Home" className={cn(navCls, "grid place-items-center px-2")} activeProps={navActive} activeOptions={{ exact: true, includeSearch: false }}>
@@ -168,24 +172,23 @@ export function AppShell() {
                 <DetailsNav />
               </nav>
 
-              <span className="flex-1" />
-
-              <span className="hidden rounded bg-warn-soft px-1.5 py-0.5 text-[11px] font-semibold text-warn sm:inline">Sample data</span>
-              <Clock />
-
-              <Select value={discom} onValueChange={setDiscom}>
-                <SelectTrigger aria-label="Discom" className="h-8 w-[172px] gap-1.5 text-[13px]">
-                  <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="north">Sample Discom (North)</SelectItem>
-                  <SelectItem value="south">Sample Discom (South)</SelectItem>
-                </SelectContent>
-              </Select>
-
-              <ThemeMenu />
-              <UserMenu />
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-3 justify-self-stretch">
+                {/* Where you are: e.g. Details › Day-ahead › Market Intelligence › Price forecast band. */}
+                <nav aria-label="You are here" className="flex min-w-0 items-center">
+                  <ol className="flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted/70 px-3 py-1.5 text-[13px] font-medium text-foreground/75">
+                    {trail.map((name, i) => (
+                      <li key={i} className={cn("flex min-w-0 items-center gap-1.5", i === trail.length - 1 && "font-bold text-foreground")}>
+                        {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-foreground/50" aria-hidden />}
+                        <span className="truncate whitespace-nowrap" aria-current={i === trail.length - 1 ? "page" : undefined}>{name}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
+                <div className="flex shrink-0 items-center gap-2">
+                  <ThemeMenu />
+                  <UserMenu />
+                </div>
+              </div>
             </div>
 
             {/* module selector, only on the all-horizons page */}
