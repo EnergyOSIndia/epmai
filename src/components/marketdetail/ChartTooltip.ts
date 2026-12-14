@@ -9,7 +9,7 @@ export function chartTooltipHtml(ctx: any): string {
   const [a, b] = blockToTime(block);
   const rows = (ctx.points ?? [])
     .map((p: any) => `<tr>
-      <td style="color:${p.series.color};font-weight:600;padding:1px 12px 1px 0">${p.series.name}</td>
+      <td style="color:${p.series.color};font-weight:600;padding:1px 12px 1px 0">${p.series.options?.custom?.tip ?? p.series.name}</td>
       <td style="text-align:right;font-variant-numeric:tabular-nums;color:hsl(var(--popover-foreground))">${Number(p.y).toFixed(2)}</td>
     </tr>`)
     .join("");

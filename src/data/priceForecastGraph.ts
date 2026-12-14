@@ -1,5 +1,7 @@
-// GET /price-forecast-graph: stored RTM / DAM / GDAM / HPDAM forecasts with actuals, block wise
-// (IEX only for now). data_id 102100 = intra-day (today up to the current block), 102110 = day-ahead.
+// GET /forecast-graph (formerly /price-forecast-graph): stored RTM / DAM / GDAM / HPDAM forecasts with actuals, block wise
+// (IEX only for now). data_id 102100 = intra-day (today up to the current block), 102110 = day-ahead,
+// 102120 = week-ahead (DAM, up to the Sunday of next week), 102130 = month-ahead (DAM, up to the end of
+// next month). A request covers at most 31 days.
 import BASE_URL from "../../BASE_URL";
 import { authFetch, readApiError } from "@/lib/auth";
 
@@ -24,9 +26,13 @@ export interface PriceForecastGraph {
   iex_graph: PfMarketGraph[];
 }
 
-export async function fetchPriceForecastGraph(date: string, dataId: 102100 | 102110, exchange = "IEX"): Promise<PriceForecastGraph> {
-  const q = new URLSearchParams({ from_date: date, to_date: date, data_id: String(dataId), exchange });
-  const res = await authFetch(`${BASE_URL}price-forecast-graph?${q.toString()}`, { headers: { accept: "application/json" } });
+export async function fetchPriceForecastGraph(date: string, dataId: 102100 | 102110 | 102120 | 102130, exchange = "IEX", toDate = date): Promise<PriceForecastGraph> {
+  const q = new URLSearchParams({ from_date: date, to_date: toDate, data_id: String(dataId), exchange });
+  // The backend has switched this route between forecast-graph and price-forecast-graph several times:
+  // try one, and the other on a 404.
+  const get = (path: string) => authFetch(`${BASE_URL}${path}?${q.toString()}`, { headers: { accept: "application/json" } });
+  let res = await get("forecast-graph");
+  if (res.status === 404) res = await get("price-forecast-graph");
   if (!res.ok) throw new Error(await readApiError(res, `Failed to load the price forecast (${res.status})`));
   return res.json();
 }

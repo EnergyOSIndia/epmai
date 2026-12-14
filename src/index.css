@@ -14,6 +14,10 @@
   /* scrollbar-gutter: keep the scrollbar's space reserved, so a scrollbar briefly appearing (e.g. a
      chart tooltip poking past the window edge) can't narrow the page and make every chart re-size. */
   html { scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 140px); height: 100%; scrollbar-gutter: stable; }
+  /* Menus, selects and dialogs lock scrolling and add a right margin the width of the scrollbar.
+     The gutter above already keeps that space, so the margin squeezed the page by a scrollbar's
+     width each time one opened (the theme / profile menus): cancel it. */
+  html body[data-scroll-locked] { margin-right: 0 !important; }
   * { @apply border-border; }
   body {
     @apply bg-background text-foreground antialiased;

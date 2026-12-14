@@ -8,7 +8,11 @@ const BIG_CHART_H = 470;
 
 /** One chart of the pop-up. `title` replaces "IEX · DAM" (e.g. "Fri 30 Oct"); `currentBlock`
  *  overrides the pop-up's (only today shades its block). */
-export type ModalChart = { market: Market; exchange: Exchange; data: BlockPoint[]; title?: string; currentBlock?: number | null };
+export type ModalChart = {
+  market: Market; exchange: Exchange; data: BlockPoint[]; title?: string; currentBlock?: number | null;
+  /** Forecast charts: series shown, the actual values (solid; forecast dotted) and the KPI values. */
+  only?: readonly string[]; actual?: BlockPoint[]; overlay?: boolean; stats?: BlockPoint[]; note?: string;
+};
 
 const rs = (v: number) => "₹" + Math.round(v).toLocaleString("en-IN") + " /MWh";
 const at = (b: number) => `Block ${b} · ${blockToTime(b)[0]}`;
@@ -39,7 +43,7 @@ export function MarketChartModal({ charts, index, onIndex, onClose, pointWidth, 
 
   // MCP across the blocks the API sent, and the day's cleared energy (MCV, MW per 15 min → MU).
   const kpis = useMemo(() => {
-    const sent = c.data.filter((d) => d.mcpPrice !== null);
+    const sent = (c.stats ?? c.data).filter((d) => d.mcpPrice !== null);
     if (!sent.length) return null;
     let pk = sent[0], mn = sent[0];
     for (const d of sent) { if (d.mcpPrice! > pk.mcpPrice!) pk = d; if (d.mcpPrice! < mn.mcpPrice!) mn = d; }
@@ -51,7 +55,7 @@ export function MarketChartModal({ charts, index, onIndex, onClose, pointWidth, 
       ["Average MCP", rs(avg), `${sent.length} blocks`],
       ["Cleared energy", mu.toFixed(1) + " MU", "MCV day total"],
     ];
-  }, [c.data]);
+  }, [c.data, c.stats]);
 
   return (
     <div className="dc-root">
@@ -70,11 +74,11 @@ export function MarketChartModal({ charts, index, onIndex, onClose, pointWidth, 
             <KpiStrip items={kpis} tone={false} />
           )}
 
-          <div className="dc-note" style={{ margin: "2px 0 0" }}>Buy / Sell / MCV / ACV · MW (left) · MCP / ACP · ₹/MWh (right)</div>
+          <div className="dc-note" style={{ margin: "2px 0 0" }}>{c.note ?? "Buy / Sell / MCV / ACV · MW (left) · MCP / ACP · ₹/MWh (right)"}</div>
           <div style={{ height: BIG_CHART_H }}>
             <ExchangeChart
               key={title} exchange={c.exchange} data={c.data} pointWidth={pointWidth * 2} currentBlock={c.currentBlock !== undefined ? c.currentBlock : currentBlock}
-              height={BIG_CHART_H} tooltipOutside={false}
+              height={BIG_CHART_H} tooltipOutside={false} only={c.only} actual={c.actual} overlay={c.overlay}
             />
           </div>
           <p className="dc-note">Hover for block values · click a legend item to hide it · ← → step charts · Esc closes.</p>
