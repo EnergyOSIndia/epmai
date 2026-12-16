@@ -108,12 +108,9 @@ export function MarketForecastPanel({ tf = "id" }: { tf?: "id" | "da" }) {
   // Actual values per market: drawn solid; the forecast goes dotted after the last actual block.
   const actuals = useMemo(() => new Map(MARKETS.map((m) => [m, toActualPoints(days.get(m)?.blocks)])), [days]);
 
-  // Day-ahead: the markets the API sent (DAM / GDAM / HPDAM when it sent none).
-  const markets = useMemo<readonly Market[]>(() => {
-    if (!dayAhead) return MARKETS;
-    const sent = MARKETS.filter((m) => days.has(m));
-    return sent.length ? sent : MARKETS.filter((m) => m !== "RTM");
-  }, [dayAhead, days]);
+  // All four markets always (DAM, RTM, GDAM, HPDAM), on Intra-day and Day-ahead alike; a market the
+  // API sent nothing for shows "No data available" and "-" in its table.
+  const markets: readonly Market[] = MARKETS;
 
   const valuesOf = (m: Market) => {
     const day = days.get(m);

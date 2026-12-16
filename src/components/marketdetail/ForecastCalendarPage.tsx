@@ -75,13 +75,10 @@ export function ForecastCalendarPage({ kind }: { kind: "week" | "month" }) {
   }, [load, fromIso]);
   const loading = res?.from !== fromIso;
 
-  // Markets the API sent (DAM for week / month; RTM too when it sends it). DAM when it sent none.
-  const markets = useMemo<Market[]>(() => {
-    const sent = MARKETS.filter((m) => res?.data.iex_graph.some((g) => g.Market === m));
-    return sent.length ? sent : ["DAM"];
-  }, [res]);
-  const [picked, setPicked] = useState<Market>("DAM");
-  const market = markets.includes(picked) ? picked : markets[0];
+  // All four markets always (DAM, RTM, GDAM, HPDAM); a market the API sent nothing for shows its days
+  // as "No data available" until the backend has it.
+  const markets: readonly Market[] = MARKETS;
+  const [market, setPicked] = useState<Market>("DAM");
 
   // Each date's forecast and actual for the chosen market.
   const byDate = useMemo(() => {
