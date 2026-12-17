@@ -199,18 +199,26 @@ export const fetchAvgSupply = createAsyncThunk<AvgSupply, { from_date: string; t
 // plant-supply/avg-supply?data_id&from_date&to_date&group_by&include_blocks — one row per category /
 // technology with its 96 blocks, each block split central_sg / state_sg (null where that side has
 // none), plus the period's demand per block (forecast_demand, and actual_demand once it has happened).
-type AvgSupplyBlock = { block: number; central_sg: number | null; state_sg: number | null; sg: number | null; actual_demand?: number | null; forecast_demand?: number | null };
-type AvgSupplyRow = { category?: string; technology?: string; avg_sg: number | null; central_avg_sg?: number | null; state_avg_sg?: number | null; blocks?: AvgSupplyBlock[] };
-type AvgSupplyResponse = { days: number; data?: AvgSupplyRow[] };
+type AvgSupplyBlock = { block: number; central_sg: number | null; state_sg: number | null; sg: number | null; actual_demand?: number | null; forecast_demand?: number | null; };
+type AvgSupplyRow = { category?: string; technology?: string; variable_cost?: string; avg_sg: number | null; central_avg_sg?: number | null; state_avg_sg?: number | null; blocks?: AvgSupplyBlock[] };
+// new-avg-supply also sends plant_data: every plant's SG summed over the period's blocks, with its
+// variable cost (vc_price, ₹/kWh) and central / state (in `category`).
+type PlantData = { demand_total?: number; total_central_sg?: number; total_state_sg?: number; plant_wise?: { plant_name: string; sg: number | null; vc_price: number | null; category: string }[] };
+type AvgSupplyResponse = { days: number; data?: AvgSupplyRow[]; plant_data?: PlantData };
+
+/** Lower bound of a variable-cost band ("0-2" → 0, "above 10" → 10), to order bands cheapest first. */
+const bandLow = (band: string) => { const m = band.match(/[\d.]+/); return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER; };
 
 /** data_id of each Planning horizon for avg-supply. */
 export const AVG_SUPPLY_ID = { intraday: 102100, day: 102110, week: 102120, month: 102130 } as const;
 
-/** avg-supply (category + technology) → one SupplyDayDetail labelled `label`; null when all zero. */
-async function loadAvgSupply(data_id: number, from_date: string, to_date: string, label: string): Promise<{ days: number; detail: SupplyDayDetail | null }> {
-    const load = async (group_by: "category" | "technology") => {
+/** avg-supply (category + technology) → one SupplyDayDetail labelled `label`; null when all zero.
+ *  `withVc` (Intra-day / Day-ahead): also new-avg-supply?group_by=variable_cost — the variable-cost
+ *  bands per block and every plant's SG with its variable cost. */
+async function loadAvgSupply(data_id: number, from_date: string, to_date: string, label: string, withVc = false): Promise<{ days: number; detail: SupplyDayDetail | null }> {
+    const load = async (group_by: "category" | "technology" | "variable_cost", path = "avg-supply") => {
         const query = new URLSearchParams({ data_id: String(data_id), from_date, to_date, group_by, include_blocks: "true" });
-        const res = await authFetch(`${BASE_URL}plant-supply/avg-supply?${query.toString()}`, { headers: { accept: "*/*" } });
+        const res = await authFetch(`${BASE_URL}plant-supply/${path}?${query.toString()}`, { headers: { accept: "*/*" } });
         if (!res.ok) {
             let detail = res.statusText;
             try { const b = await res.json(); detail = b?.detail?.message ?? detail; } catch { /* keep statusText */ }
@@ -218,7 +226,11 @@ async function loadAvgSupply(data_id: number, from_date: string, to_date: string
         }
         return (await res.json()) as AvgSupplyResponse;
     };
-    const [cat, tech] = await Promise.all([load("category"), load("technology")]);
+    const [cat, tech, vcRes] = await Promise.all([
+        load("category"), load("technology"),
+        // The variable-cost graph is extra: if it fails, the page still shows Category and Technology.
+        withVc ? load("variable_cost", "new-avg-supply").catch(() => null) : Promise.resolve(null),
+    ]);
     const r2 = (v: unknown) => Math.round((Number(v) || 0) * 100) / 100;
     // One field of a row's blocks, in block order (96 values, missing = 0).
     const col = (row: AvgSupplyRow, pick: (b: AvgSupplyBlock) => number | null | undefined) => {
@@ -246,25 +258,41 @@ async function loadAvgSupply(data_id: number, from_date: string, to_date: string
         ? col(first, (b) => (oneDay ? b.actual_demand ?? b.forecast_demand : b.forecast_demand ?? b.actual_demand))
         : new Array<number>(BLOCKS).fill(0);
     const empty = category.every((x) => x.data.every((v) => !v)) && technology.every((x) => x.data.every((v) => !v));
-    return { days: cat.days ?? 0, detail: empty ? null : { date: label, demand, category, technology } };
+    const detail: SupplyDayDetail | null = empty ? null : { date: label, demand, category, technology };
+    if (detail && vcRes) {
+        const vcRows = [...(vcRes.data ?? [])].sort((a, b) => bandLow(a.variable_cost ?? "") - bandLow(b.variable_cost ?? ""));
+        detail.vc = vcRows.map((x) => {
+            const central = col(x, (b) => b.central_sg), state = col(x, (b) => b.state_sg);
+            return { band: x.variable_cost ?? "", central, state, data: central.map((v, i) => r2(v + state[i])) };
+        });
+        // Plant SG comes summed over the period's blocks: ÷ (96 × days) gives the average MW.
+        const perBlock = BLOCKS * Math.max(1, vcRes.days ?? 1);
+        detail.plants = (vcRes.plant_data?.plant_wise ?? []).map((p) => ({
+            name: p.plant_name, cs: p.category === "central" ? "central" as const : "state" as const,
+            vc: Math.round((Number(p.vc_price) || 0) * 100) / 100, sg: r2((Number(p.sg) || 0) / perBlock),
+        }));
+    }
+    return { days: cat.days ?? 0, detail };
 }
 
 // Planning horizon Day ahead / Intra-day: plant-supply/avg-supply (data_id 102110 / 102100) for one
 // date, as that date's detail (same shape as by-category, with the actual / forecast demand line).
-export const fetchDayAvgSupply = createAsyncThunk<{ date: string; detail: SupplyDayDetail | null }, { date: string; data_id?: number }>(
+// `withVc`: also the variable-cost bands and the plant-wise SG (the Intra-day / Day-ahead supply page).
+export const fetchDayAvgSupply = createAsyncThunk<{ date: string; detail: SupplyDayDetail | null }, { date: string; data_id?: number; withVc?: boolean }>(
     "supply/fetchDayAvgSupply",
-    async ({ date, data_id = AVG_SUPPLY_ID.day }) => ({ date, detail: (await loadAvgSupply(data_id, date, date, date)).detail }),
+    async ({ date, data_id = AVG_SUPPLY_ID.day, withVc = false }) => ({ date, detail: (await loadAvgSupply(data_id, date, date, date, withVc)).detail }),
 );
 
 // Planning horizon Week / Month ahead: plant-supply/avg-supply (data_id 102120 / 102130) — the API's
-// own 96-block average SG per category and per technology over the range, split central / state.
-// Cached in IndexedDB; `sync: true` re-calls the API.
+// own 96-block average SG per category and per technology over the range, split central / state;
+// `withVc` adds the variable-cost bands and plant-wise SG (new-avg-supply). Cached in IndexedDB (its
+// own key with `withVc`, so older saved copies without them are fetched again); `sync: true` re-calls the API.
 export const fetchPeriodAvgSupply = createAsyncThunk<
     { from: string; to: string; days: number; detail: SupplyDayDetail | null; changed: boolean },
-    { data_id: number; from_date: string; to_date: string; sync?: boolean }
->("supply/fetchPeriodAvgSupply", async ({ data_id, from_date, to_date, sync }) => {
-    const { value, changed } = await cachedJson(`avg-supply-v3:${data_id}:${from_date}:${to_date}`,
-        () => loadAvgSupply(data_id, from_date, to_date, `${from_date}:${to_date}`), sync);
+    { data_id: number; from_date: string; to_date: string; sync?: boolean; withVc?: boolean }
+>("supply/fetchPeriodAvgSupply", async ({ data_id, from_date, to_date, sync, withVc = false }) => {
+    const { value, changed } = await cachedJson(`avg-supply-v3:${withVc ? "vc:" : ""}${data_id}:${from_date}:${to_date}`,
+        () => loadAvgSupply(data_id, from_date, to_date, `${from_date}:${to_date}`, withVc), sync);
     return { from: from_date, to: to_date, ...value, changed };
 });
 

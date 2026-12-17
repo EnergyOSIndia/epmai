@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { istNow } from "@/data/engine";
@@ -9,9 +9,9 @@ import { BlockSelect, DayNavigator } from "./DayControls";
 import { DaySupplyChartCard } from "./DaySupplyChartCard";
 import { GraphTypeDropdown } from "./GraphTypeDropdown";
 import { MonthNavigator } from "./MonthNavigator";
-import { CategoryTable, TableCard, TechnologyTable } from "./SupplyTables";
+import { CategoryTable, PlantTable, TableCard, TechnologyTable, VcTable } from "./SupplyTables";
 import { WeekNavigator } from "./WeekNavigator";
-import { GRAPH_TYPES, currentBlock, fromApiDay, getWeekRange, isGraphType, todayIso, isIsoDate, isMonthParam, isoOf, monthDays, monthParam, monthStart, parseIso } from "./weekSupplyData";
+import { GRAPH_TYPES, currentBlock, fromApiDay, getWeekRange, isGraphType, todayIso, isIsoDate, isMonthParam, isoOf, monthDays, monthParam, monthStart, parseIso, plantChartDay, vcChartDay, type SupplyGraphType } from "./weekSupplyData";
 
 export type SupplyPeriodKind = "day" | "week" | "month" | "year";
 
@@ -27,8 +27,10 @@ export function YearNavigator({ year, onShift, canNext }: { year: number; onShif
   );
 }
 
-// The period pages have Category and Technology data (Variable Cost / Plants have no API yet).
-const PERIOD_GRAPH_TYPES = GRAPH_TYPES.filter((g) => g.id === "category" || g.id === "technology");
+// Graph types per period page: Category and Technology everywhere; Week / Month ahead also Variable
+// Cost and Plant-wise (plant-supply/new-avg-supply). Year and Day have no variable-cost data here.
+const typesOf = (kind: SupplyPeriodKind) =>
+  GRAPH_TYPES.filter((g) => g.id === "category" || g.id === "technology" || ((kind === "week" || kind === "month") && (g.id === "vc" || g.id === "plants")));
 
 /** Supply Availability · Week / Month / Year ahead on the Planning horizon: the Day-ahead page
  *  (Supply by Category or by Technology — one at a time, picked with the Graph Type dropdown like the
@@ -43,7 +45,9 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
   const navigate = useNavigate();
   const [year, setYear] = useState(() => istNow().getFullYear());
   // Graph Type in the URL (?type=), like the week / month grids.
-  const type = isGraphType(search.type) && (search.type === "category" || search.type === "technology") ? search.type : "category";
+  const graphTypes = typesOf(kind);
+  const withVc = kind === "week" || kind === "month";
+  const type: SupplyGraphType = isGraphType(search.type) && graphTypes.some((g) => g.id === search.type) ? search.type : "category";
   const setType = (t: string) => navigate({ to: ".", search: (p: Record<string, unknown>) => ({ ...p, type: t }), replace: true });
 
   const { fromIso, toIso, nav } = useMemo(() => {
@@ -86,14 +90,14 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
   useEffect(() => {
     if (kind === "day") dispatch(fetchDayPlantSupply({ date: fromIso }));
     // Week / Month: the API's own average (plant-supply/avg-supply); Year: the days averaged here.
-    else if (kind === "week" || kind === "month") dispatch(fetchPeriodAvgSupply({ data_id: AVG_SUPPLY_ID[kind], from_date: fromIso, to_date: toIso }));
+    else if (kind === "week" || kind === "month") dispatch(fetchPeriodAvgSupply({ data_id: AVG_SUPPLY_ID[kind], from_date: fromIso, to_date: toIso, withVc }));
     else dispatch(fetchPeriodPlantSupply({ from_date: fromIso, to_date: toIso }));
-  }, [dispatch, kind, fromIso, toIso]);
+  }, [dispatch, kind, fromIso, toIso, withVc]);
   const syncDb = useCallback(async () => {
     const args = { from_date: fromIso, to_date: toIso, sync: true };
-    const r = await (kind === "week" || kind === "month" ? dispatch(fetchPeriodAvgSupply({ ...args, data_id: AVG_SUPPLY_ID[kind] })) : dispatch(fetchPeriodPlantSupply(args))).unwrap();
+    const r = await (kind === "week" || kind === "month" ? dispatch(fetchPeriodAvgSupply({ ...args, data_id: AVG_SUPPLY_ID[kind], withVc })) : dispatch(fetchPeriodPlantSupply(args))).unwrap();
     return r.changed;
-  }, [dispatch, kind, fromIso, toIso]);
+  }, [dispatch, kind, fromIso, toIso, withVc]);
 
   // The tables follow the picked block, which starts at the current one.
   const [block, setBlock] = useState(currentBlock);
@@ -109,6 +113,9 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
   const techNames = useMemo(() => (api ? api.technology.filter((s) => s.data.some((v) => v)).map((s) => s.name) : []), [api]);
   const catDay = useMemo(() => (api ? fromApiDay({ date: api.date, series: api.category, demand: api.demand }, catNames) : null), [api, catNames]);
   const techDay = useMemo(() => (api ? fromApiDay({ date: api.date, series: api.technology, demand: api.demand }, techNames) : null), [api, techNames]);
+  // Week / Month: Variable Cost bands and Plant-wise SG (the period's average).
+  const { day: vcDay, names: vcNames } = useMemo(() => vcChartDay(api, api?.date ?? fromIso), [api, fromIso]);
+  const plantDay = useMemo(() => plantChartDay(api, api?.date ?? fromIso), [api, fromIso]);
 
   // Day ahead: solid up to the current block today, dotted ahead. An average day: solid all through.
   const [nowBlock, setNowBlock] = useState(currentBlock);
@@ -124,15 +131,26 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
     // hasn't started yet (a forecast), like the days after today on Day ahead.
     : { isToday: false, isPast: fromIso <= today, currentBlock: block };
   const avg = nDays ? ` · ${nDays}-day average` : "";
-  const row = type === "category"
-    ? {
+  const rows: Record<string, { chart: ReactNode; table: ReactNode }> = {
+    category: {
       chart: <DaySupplyChartCard title={`Supply by Category${avg}`} type="category" day={catDay} names={catNames} isLoading={loading} {...common} />,
       table: <TableCard title="Category Wise Distribution">{loading ? <TableSkeleton /> : <CategoryTable detail={api} block={block} />}</TableCard>,
-    }
-    : {
+    },
+    technology: {
       chart: <DaySupplyChartCard title={`Supply by Technology${avg}`} type="technology" day={techDay} names={techNames} isLoading={loading} {...common} />,
       table: <TableCard title="Technology Wise Distribution">{loading ? <TableSkeleton /> : <TechnologyTable detail={api} block={block} />}</TableCard>,
-    };
+    },
+    vc: {
+      chart: <DaySupplyChartCard title={`Supply by Variable Cost${avg}`} type="vc" day={vcDay} names={vcNames} isLoading={loading} {...common} />,
+      table: <TableCard title="Variable Cost (VC) Distribution">{loading ? <TableSkeleton /> : <VcTable detail={api} block={block} />}</TableCard>,
+    },
+    // Plant-wise SG is the period's average per plant, not per block, so it has no block picker.
+    plants: {
+      chart: <DaySupplyChartCard title={`Plant-wise SG & Cumulative vs Demand${avg}`} type="plants" day={plantDay} isLoading={loading} {...common} />,
+      table: <TableCard title={`Plant Generation${avg}`}>{loading ? <TableSkeleton /> : <PlantTable detail={api} />}</TableCard>,
+    },
+  };
+  const row = rows[type] ?? rows.category;
 
   // Fill the window below the page's top edge; negative margins take back most of the page padding.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -152,10 +170,10 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
       style={{ height: `calc(100vh - ${top}px - 8px)`, marginBottom: -72 }}
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <GraphTypeDropdown value={type} onChange={setType} options={PERIOD_GRAPH_TYPES} />
+        <GraphTypeDropdown value={type} onChange={setType} options={graphTypes} />
         <div className="flex flex-wrap items-center gap-2">
           {nav}
-          <BlockSelect block={block} onChange={setBlock} />
+          {type !== "plants" && <BlockSelect block={block} onChange={setBlock} />}
           {kind !== "day" && <SyncDbButton onSync={syncDb} />}
         </div>
       </div>

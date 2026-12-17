@@ -10,7 +10,7 @@ export const GRAPH_TYPES: { id: SupplyGraphType; label: string }[] = [
   { id: "category", label: "Category" },
   { id: "technology", label: "Technology" },
   { id: "vc", label: "Variable Cost" },
-  { id: "plants", label: "Plants" },
+  { id: "plants", label: "Plant-wise" },
 ];
 export const isGraphType = (v: unknown): v is SupplyGraphType => GRAPH_TYPES.some((g) => g.id === v);
 
@@ -219,8 +219,40 @@ export function fromApiDay(day: { date: string; series: SeriesData[]; demand: nu
   return withStats({ date: day.date, seriesList, demand: day.demand, rostering: [], plants: [], peak: 0, surplus: 0 }, total);
 }
 
-/** Mock plant attributes for the Plant Generation table: central / state and variable cost (₹/kWh). */
-export function plantMeta(name: string): { cs: "central" | "state"; vc: number } {
-  const r = rng("meta" + name);
-  return { cs: r() < 0.2 ? "state" : "central", vc: Math.round((1.5 + r() * 8.5) * 100) / 100 };
+/* ---------- variable cost (plant-supply/new-avg-supply) ---------- */
+
+/** A variable-cost band from the API ("0-2", "2-4" … "above 10", ₹/kWh) as a price group letter and
+ *  range: groups are ₹2 wide (A = 0–2, B = 2–4, C = 4–6 …), and "above 10" is the last one. */
+export function vcBand(band: string): { group: string; range: string; label: string } {
+  const nums = (band.match(/[\d.]+/g) ?? []).map(Number);
+  const low = nums[0] ?? 0, above = /above/i.test(band);
+  const group = String.fromCharCode(65 + Math.max(0, Math.min(25, Math.floor(low / 2))));
+  const range = above ? `Above ${low}` : nums.length > 1 ? `${nums[0]} – ${nums[1]}` : band;
+  return { group, range, label: `${group} · ₹${above ? `${low}+` : range.replace(/ /g, "")}` };
+}
+
+/** The Variable Cost chart's data from a supply detail: one stack per ₹/kWh band that has supply
+ *  (cheapest first), named "A · ₹0–2", "B · ₹2–4" …, with the demand line. */
+export function vcChartDay(detail: { demand: number[]; vc?: { band: string; data: number[] }[] } | null, date: string): { day: DayData | null; names: string[] } {
+  const rows = (detail?.vc ?? []).filter((v) => v.data.some((x) => x));
+  const names = rows.map((v) => vcBand(v.band).label);
+  if (!detail || !rows.length) return { day: null, names };
+  return { day: fromApiDay({ date, series: rows.map((v, i) => ({ name: names[i], data: v.data })), demand: detail.demand }, names), names };
+}
+
+/** The Plant-wise chart's data: plants with SG in merit order, each column topped by the running total,
+ *  with the period's demand (the chart draws its average, as the plant SG is an average too). */
+export function plantChartDay(detail: { demand: number[]; plants?: { name: string; vc: number; sg: number }[] } | null, date: string): DayData | null {
+  if (!detail?.plants?.length) return null;
+  const plants = meritOrder(detail.plants.filter((p) => p.sg > 0)).map((p) => ({ name: p.name, sg: p.sg, cumulative: p.cumulative }));
+  const total = plants.length ? plants[plants.length - 1].cumulative : 0;
+  return withStats({ date, seriesList: [], demand: detail.demand, rostering: [], plants, peak: 0, surplus: 0 }, detail.demand.map(() => total));
+}
+
+/** Plants in merit order (cheapest variable cost first, then by name) with the running total of SG. */
+export function meritOrder<P extends { name: string; vc: number; sg: number }>(plants: P[]): (P & { cumulative: number })[] {
+  let cum = 0;
+  return [...plants]
+    .sort((a, b) => a.vc - b.vc || a.name.localeCompare(b.name))
+    .map((p) => { cum = Math.round((cum + p.sg) * 100) / 100; return { ...p, cumulative: cum }; });
 }
