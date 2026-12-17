@@ -88,9 +88,11 @@ export function dayChartOptions({ day, type, hidden, isToday, isPast, currentBlo
 
   if (type === "plants") {
     const avgDemand = Math.round((day.demand.reduce((a, b) => a + b, 0) / BLOCKS) * 100) / 100;
-    const avgRoster = Math.round((day.rostering.reduce((a, b) => a + b, 0) / BLOCKS) * 100) / 100;
+    // Rostering only when the day has it (the supply API sends UDM on Intra-day only).
+    const hasRoster = day.rostering.length > 0;
+    const avgRoster = hasRoster ? Math.round((day.rostering.reduce((a, b) => a + b, 0) / day.rostering.length) * 100) / 100 : 0;
     const tops = day.plants.map((p) => (hidden.has("Cumulative") ? (hidden.has("SG") ? 0 : p.sg) : hidden.has("SG") ? p.cumulative - p.sg : p.cumulative));
-    const lines = [...(hidden.has("Demand") ? [] : [avgDemand]), ...(hidden.has("Rostering") ? [] : [avgRoster])];
+    const lines = [...(hidden.has("Demand") ? [] : [avgDemand]), ...(hidden.has("Rostering") || !hasRoster ? [] : [avgRoster])];
     return {
       ...common,
       yAxis: { ...common.yAxis, ...fit(Math.min(0, ...lines), Math.max(0, ...tops, ...lines)) },
@@ -108,7 +110,7 @@ export function dayChartOptions({ day, type, hidden, isToday, isPast, currentBlo
             { name: "Cumulative", color: CUMULATIVE_COLOR, value: p.cumulative },
             { name: "SG", color: SG_COLOR, value: p.sg },
             { name: "Demand", color: DEMAND_COLOR, value: avgDemand },
-            { name: "Rostering", color: PLANT_ROSTERING_COLOR, value: avgRoster },
+            ...(hasRoster ? [{ name: "Rostering", color: PLANT_ROSTERING_COLOR, value: avgRoster }] : []),
           ].filter((r) => !hidden.has(r.name));
           return supplyTooltipHtml(p.name, rows);
         },
@@ -119,7 +121,7 @@ export function dayChartOptions({ day, type, hidden, isToday, isPast, currentBlo
         { type: "column", name: "Cumulative", color: CUMULATIVE_COLOR, visible: !hidden.has("Cumulative"), data: day.plants.map((p) => Math.round((p.cumulative - p.sg) * 10) / 10) },
         { type: "column", name: "SG", color: SG_COLOR, visible: !hidden.has("SG"), data: day.plants.map((p) => p.sg) },
         { type: "line", name: "Demand", color: DEMAND_COLOR, lineWidth: 2, zIndex: 5, visible: !hidden.has("Demand"), data: day.plants.map(() => avgDemand) },
-        { type: "line", name: "Rostering", color: PLANT_ROSTERING_COLOR, lineWidth: 1.5, dashStyle: "Dash", zIndex: 5, visible: !hidden.has("Rostering"), data: day.plants.map(() => avgRoster) },
+        ...(hasRoster ? [{ type: "line" as const, name: "Rostering", color: PLANT_ROSTERING_COLOR, lineWidth: 1.5, dashStyle: "Dash" as const, zIndex: 5, visible: !hidden.has("Rostering"), data: day.plants.map(() => avgRoster) }] : []),
       ],
     };
   }

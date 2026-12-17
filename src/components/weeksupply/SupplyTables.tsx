@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { SupplyDayDetail } from "@/store/features/supplyTypes";
 import { cn } from "@/lib/utils";
-import { plantMeta, type DayData } from "./weekSupplyData";
+import { meritOrder, vcBand } from "./weekSupplyData";
 
 const f2 = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const TH = "px-2 py-2 text-left text-[12px] font-semibold text-muted-foreground";
@@ -79,10 +79,21 @@ export function TechnologyTable({ detail, block }: { detail: SupplyDayDetail | n
   );
 }
 
-/** Price group → central / state / total MW at the block (mock: all central, no price range yet). */
-export function VcTable({ day, block }: { day: DayData | null; block: number }) {
-  if (!day) return <Empty />;
-  const rows = [...day.seriesList].sort((a, b) => b.data[block] - a.data[block]);
+// Every price group is listed, even with no plant in it (the API sends only the bands that have
+// plants): A ₹0–2, B 2–4, C 4–6, D 6–8, E 8–10, F above 10. Any other band the API sends is added too.
+const VC_BANDS = ["0-2", "2-4", "4-6", "6-8", "8-10", "above 10"];
+const bandKey = (b: string) => b.toLowerCase().replace(/\s+/g, "");
+const bandLow = (b: string) => Number(b.match(/[\d.]+/)?.[0] ?? Number.MAX_SAFE_INTEGER);
+
+/** Variable-cost band (price group A, B, C … and its ₹/kWh range, cheapest first) → central / state /
+ *  total MW at the block; groups with no plants show 0. */
+export function VcTable({ detail, block }: { detail: SupplyDayDetail | null; block: number }) {
+  if (!detail?.vc?.length) return <Empty />;
+  const sent = new Map(detail.vc.map((v) => [bandKey(v.band), v]));
+  const zero = new Array<number>(detail.demand.length).fill(0);
+  const rows = [...new Set([...VC_BANDS.map(bandKey), ...detail.vc.map((v) => bandKey(v.band))])]
+    .sort((a, b) => bandLow(a) - bandLow(b))
+    .map((k) => sent.get(k) ?? { band: k, central: zero, state: zero, data: zero });
   return (
     <table className="w-full border-collapse">
       <thead><tr className="border-b">
@@ -90,23 +101,28 @@ export function VcTable({ day, block }: { day: DayData | null; block: number }) 
         <th className={cn(TH, "text-right")}>State</th><th className={cn(TH, "text-right")}>Total (MW)</th>
       </tr></thead>
       <tbody>
-        {rows.map((s, i) => (
-          <tr key={s.name} className={cn(i % 2 === 0 && ZEBRA)}>
-            <td className={cn(TD, "font-medium")}>{s.name}</td>
-            <td className={TD}>-</td>
-            <td className={cn(TD, "text-right tabular-nums")}>{f2(s.data[block])}</td>
-            <td className={cn(TD, "text-right tabular-nums")}>{f2(0)}</td>
-            <td className={cn(TD, TOTAL, "text-right tabular-nums")}>{f2(s.data[block])}</td>
-          </tr>
-        ))}
+        {rows.map((s, i) => {
+          const b = vcBand(s.band);
+          return (
+            <tr key={s.band} className={cn(i % 2 === 0 && ZEBRA)}>
+              <td className={cn(TD, "font-medium")}>{b.group}</td>
+              <td className={cn(TD, "tabular-nums")}>{b.range}</td>
+              <td className={cn(TD, "text-right tabular-nums")}>{f2(s.central[block])}</td>
+              <td className={cn(TD, "text-right tabular-nums")}>{f2(s.state[block])}</td>
+              <td className={cn(TD, TOTAL, "text-right tabular-nums")}>{f2(s.data[block])}</td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
 }
 
-/** Plant → central / state, variable cost, SG and running total (mock day values). */
-export function PlantTable({ day }: { day: DayData | null }) {
-  if (!day) return <Empty />;
+/** Every plant in merit order (cheapest variable cost first): central / state, variable cost (₹/kWh),
+ *  its average SG over the day (MW) and the running total. */
+export function PlantTable({ detail }: { detail: SupplyDayDetail | null }) {
+  if (!detail?.plants?.length) return <Empty />;
+  const plants = meritOrder(detail.plants);
   return (
     <table className="w-full border-collapse">
       <thead className="sticky top-0 bg-card"><tr className="border-b">
@@ -114,18 +130,15 @@ export function PlantTable({ day }: { day: DayData | null }) {
         <th className={cn(TH, "text-right")}>SG</th><th className={cn(TH, "text-right")}>Cumulative</th>
       </tr></thead>
       <tbody>
-        {day.plants.map((p, i) => {
-          const m = plantMeta(p.name);
-          return (
-            <tr key={p.name} className={cn(i % 2 === 0 && ZEBRA)}>
-              <td className={cn(TD, "font-medium")}>{p.name}</td>
-              <td className={TD}>{m.cs}</td>
-              <td className={cn(TD, "text-right tabular-nums")}>{f2(m.vc)}</td>
-              <td className={cn(TD, "text-right tabular-nums")}>{f2(p.sg)}</td>
-              <td className={cn(TD, TOTAL, "text-right tabular-nums")}>{f2(p.cumulative)}</td>
-            </tr>
-          );
-        })}
+        {plants.map((p, i) => (
+          <tr key={p.name + i} className={cn(i % 2 === 0 && ZEBRA)}>
+            <td className={cn(TD, "font-medium")}>{p.name}</td>
+            <td className={TD}>{p.cs}</td>
+            <td className={cn(TD, "text-right tabular-nums")}>{f2(p.vc)}</td>
+            <td className={cn(TD, "text-right tabular-nums")}>{f2(p.sg)}</td>
+            <td className={cn(TD, TOTAL, "text-right tabular-nums")}>{f2(p.cumulative)}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );

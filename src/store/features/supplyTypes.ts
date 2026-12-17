@@ -41,6 +41,11 @@ export interface SupplyDayDetail {
     demand: number[];
     category: { name: string; group: "Central" | "State"; data: number[] }[];
     technology: { name: string; central: number[]; state: number[]; data: number[] }[];
+    /** Intra-day / Day-ahead only (plant-supply/new-avg-supply?group_by=variable_cost): SG per
+     *  variable-cost band (cheapest first), e.g. band "0-2" = ₹0–2/kWh, split central / state. */
+    vc?: { band: string; central: number[]; state: number[]; data: number[] }[];
+    /** Every plant's average SG (MW) over the period with its variable cost (₹/kWh), central / state. */
+    plants?: { name: string; cs: "central" | "state"; vc: number; sg: number }[];
 }
 
 /** plant-supply/avg-supply?from_date&to_date&group_by&include_blocks — each category (or technology)
