@@ -7,7 +7,12 @@ import { lg } from "@/theme/legendColors";
 import { InteractiveLegend, type LegendItem } from "./InteractiveLegend";
 
 // Shared legend colours (Theme → Legend colours): same series, same colour on every chart.
-const C = { temp: lg("temperature"), feels: lg("feelsLike"), hum: lg("humidity"), wind: lg("wind"), gust: lg("windGust"), dew: lg("dewPoint") };
+const C = { temp: lg("temperature"), feels: lg("feelsLike"), hum: lg("humidity"), wind: lg("wind"), gust: lg("windGust"), dew: lg("dewPoint"), actual: lg("actual") };
+const ACTUAL_ITEM: LegendItem = { key: "actual", label: "Actual Demand", color: C.actual };
+const FORECAST_ITEM: LegendItem = { key: "forecast", label: "Forecast Demand", color: C.actual, dashed: true };
+
+/** A weather hour with the hour's average actual demand (MW) when the card is given one. */
+type Hour = WeatherHour & { actual?: number | null; forecast?: number | null; bridge?: boolean };
 const ITEMS: LegendItem[] = [
   { key: "temp", label: "Temperature", color: C.temp },
   { key: "feels", label: "Temperature Feels Like", color: C.feels },
@@ -27,7 +32,7 @@ const TIP_ROWS: { key: keyof WeatherHour; label: string; color: string; legend: 
 ];
 
 /** Shared tooltip: the hour as the header, then a dot, name and value per visible series. */
-function WeatherTip({ active, payload, hidden }: { active?: boolean; payload?: { payload: WeatherHour }[]; hidden: Set<string> }) {
+function WeatherTip({ active, payload, hidden }: { active?: boolean; payload?: { payload: Hour }[]; hidden: Set<string> }) {
   if (!active || !payload?.length) return null;
   const h = payload[0].payload;
   return (
@@ -41,6 +46,18 @@ function WeatherTip({ active, payload, hidden }: { active?: boolean; payload?: {
           <span className="num font-semibold">{Number(h[r.key]).toFixed(2)}</span>
         </div>
       ))}
+      {h.forecast != null && !h.bridge && !hidden.has("forecast") && (
+        <div className="flex items-center justify-between gap-4 py-0.5">
+          <span className="flex items-center gap-1.5 text-muted-foreground"><i className="inline-block h-2 w-2 rounded-full" style={{ background: C.actual }} />Forecast Demand (MW):</span>
+          <span className="num font-semibold">{h.forecast.toFixed(2)}</span>
+        </div>
+      )}
+      {h.actual != null && !hidden.has("actual") && (
+        <div className="flex items-center justify-between gap-4 py-0.5">
+          <span className="flex items-center gap-1.5 text-muted-foreground"><i className="inline-block h-2 w-2 rounded-full" style={{ background: C.actual }} />Actual Demand (MW):</span>
+          <span className="num font-semibold">{h.actual.toFixed(2)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -76,8 +93,14 @@ function WindTick({ x = 0, y = 0, index = 0, data }: { x?: number; y?: number; i
 
 /** Card B: weather for the chosen location from the weather API — summary + hourly chart.
  *  The location select is local to this card; every location comes back in one call per date. */
-export function WeatherCard({ weather, date, location, onLocation, label, emptyText = "No weather data for this date." }: {
+export function WeatherCard({ weather, date, location, onLocation, label, emptyText = "No weather data for this date.", actual, forecast }: {
   weather: Weather; date: string; location: string; onLocation: (id: string) => void;
+  /** Optional actual demand per hour (24 values, MW; null where there is none yet), drawn as a line
+   *  on its own right-hand MW axis (the Intra-day Overview). */
+  actual?: (number | null)[];
+  /** Optional forecast demand per hour for the hours after the actual ends, drawn dotted in the same
+   *  colour, continuing the actual line. */
+  forecast?: (number | null)[];
   /** Name of a location id (default: the city name). The Zone-wise page passes zone names. */
   label?: (id: string) => string;
   /** Shown when there is no weather for the location (the Zone-wise page: "No data available"). */
@@ -101,19 +124,31 @@ export function WeatherCard({ weather, date, location, onLocation, label, emptyT
       ) : !day ? (
         <div className="grid flex-1 place-items-center text-[12px] text-muted-foreground">{emptyText}</div>
       ) : (
-        <WeatherBody day={day} date={date} />
+        <WeatherBody day={day} date={date} actual={actual} forecast={forecast} />
       )}
     </div>
   );
 }
 
-function WeatherBody({ day, date }: { day: WeatherDay; date: string }) {
+function WeatherBody({ day, date, actual, forecast }: { day: WeatherDay; date: string; actual?: (number | null)[]; forecast?: (number | null)[] }) {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const toggle = (k: string) => setHidden((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const s = useMemo(() => weatherSummary(day, date), [day, date]);
   const isToday = date === todayIso();
   const Icon = s.cloud >= 70 ? Cloud : s.cloud >= 35 ? CloudSun : Sun;
-  const weather = day.hours;
+  const hasActual = !!actual?.some((v) => v != null);
+  const hasForecast = !!forecast?.some((v) => v != null);
+  const weather: Hour[] = useMemo(() => {
+    if (!hasActual && !hasForecast) return day.hours;
+    // The dotted forecast starts at the last actual hour, so the two lines join.
+    const last = actual ? actual.reduce<number>((m, v, i) => (v != null ? i : m), -1) : -1;
+    return day.hours.map((h, i) => {
+      const a = actual?.[i] ?? null;
+      const f = i > last ? forecast?.[i] ?? null : null;
+      const bridge = i === last && hasForecast;
+      return { ...h, actual: a, forecast: bridge ? a : f, bridge };
+    });
+  }, [day, actual, forecast, hasActual, hasForecast]);
   // 0–30 and 24–60% by default, stretched in steps of 10 / 12 when a location goes past them.
   const lMax = Math.max(30, Math.ceil(Math.max(...weather.flatMap((h) => [h.temp, h.feels, h.wind])) / 10) * 10);
   const hMin = Math.min(24, Math.floor(Math.min(...weather.map((h) => h.hum)) / 12) * 12);
@@ -142,6 +177,7 @@ function WeatherBody({ day, date }: { day: WeatherDay; date: string }) {
             <XAxis xAxisId="top" dataKey="t" orientation="top" interval={0} height={22} tickLine={false} axisLine={false} tick={<IconTick data={weather} />} />
             <XAxis dataKey="t" interval={0} height={42} tickLine={false} axisLine={false} tick={<WindTick data={weather} />} />
             <YAxis yAxisId="l" domain={[0, lMax]} ticks={ticks(0, lMax, 10)} allowDataOverflow tickLine={false} axisLine={false} width={26} tick={{ fontSize: 10 }} />
+            {(hasActual || hasForecast) && <YAxis yAxisId="d" orientation="right" domain={["auto", "auto"]} tickFormatter={(v) => (v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(v))} tickLine={false} axisLine={false} width={34} tick={{ fontSize: 10 }} />}
             <YAxis yAxisId="r" orientation="right" domain={[hMin, hMax]} ticks={ticks(hMin, hMax, 12)} allowDataOverflow tickFormatter={(v) => v + "%"} tickLine={false} axisLine={false} width={34} tick={{ fontSize: 10 }} />
             {isToday && (
               <ReferenceArea yAxisId="l" x1={weather[Math.min(23, NOW.getHours())].t} x2={weather[23].t} fill={lg("forecastAhead")} fillOpacity={0.35} />
@@ -151,12 +187,14 @@ function WeatherBody({ day, date }: { day: WeatherDay; date: string }) {
             {!hidden.has("feels") && <Line yAxisId="l" dataKey="feels" name="Feels like" stroke={C.feels} strokeWidth={2} dot={false} isAnimationActive={false} />}
             {!hidden.has("hum") && <Line yAxisId="r" dataKey="hum" name="Humidity %" stroke={C.hum} strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={false} />}
             {!hidden.has("dew") && <Line yAxisId="l" dataKey="dew" name="Dew point" stroke={C.dew} strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={false} />}
+            {hasActual && !hidden.has("actual") && <Line yAxisId="d" dataKey="actual" name="Actual Demand" stroke={C.actual} strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />}
+            {hasForecast && !hidden.has("forecast") && <Line yAxisId="d" dataKey="forecast" name="Forecast Demand" stroke={C.actual} strokeWidth={2} strokeDasharray="3 3" dot={false} connectNulls={false} isAnimationActive={false} />}
             {/* No slide animation: it made the box trail and jump between hours. */}
             <Tooltip isAnimationActive={false} content={<WeatherTip hidden={hidden} />} cursor={{ stroke: "hsl(var(--muted-foreground))", strokeDasharray: "4 4" }} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <InteractiveLegend items={ITEMS} hidden={hidden} onToggle={toggle} variant="line" />
+      <InteractiveLegend items={[...ITEMS, ...(hasActual ? [ACTUAL_ITEM] : []), ...(hasForecast ? [FORECAST_ITEM] : [])]} hidden={hidden} onToggle={toggle} variant="line" />
     </>
   );
 }

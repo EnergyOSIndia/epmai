@@ -10,7 +10,7 @@
 
 export type LegendGroupId =
   | "demand" | "weather" | "market" | "supply" | "zone" | "exchange"
-  | "sources" | "consumers" | "venues" | "network" | "trading" | "costs" | "schedule" | "plants"
+  | "sources" | "consumers" | "venues" | "network" | "trading" | "costs" | "schedule" | "plants" | "ovTrade" | "ovMarket"
   | "compare" | "periods" | "general" | "stackPalette" | "linePalette";
 
 export type Mark = "line" | "dash" | "bar" | "area" | "stack";
@@ -30,6 +30,8 @@ export const LEGEND_GROUPS: { id: LegendGroupId; name: string; note?: string }[]
   { id: "costs", name: "Power purchase cost" },
   { id: "schedule", name: "Schedule deviation & savings" },
   { id: "plants", name: "Plant DC vs SG" },
+  { id: "ovTrade", name: "Overview · exchange trades", note: "Demand Supply chart on the Intra-day Overview: IEX buy / sell volumes." },
+  { id: "ovMarket", name: "Overview · market watch", note: "Market Watch (IEX) chart on the Intra-day Overview." },
   { id: "compare", name: "Comparison & distribution" },
   { id: "periods", name: "Day periods" },
   { id: "general", name: "General bars & status", note: "Single-series bars, the highlighted (current) item against the others, and good / watch / bad status bars." },
@@ -135,6 +137,16 @@ const DEFS = [
   ["dsmBand", "±150 MW band", "schedule", "dash", "#E67700", "#FFC078", "DSM report"],
   ["saving", "Saving", "schedule", "bar", "#2B8A3E", "#69DB7C", "Savings, profit charts"],
   ["loss", "Loss", "schedule", "bar", "#862E9C", "#E599F7", "Savings, profit charts"],
+
+  ["rtmBuy", "RTM Buy", "ovTrade", "bar", "#2F9E44", "#8CE99A", "Intra-day Overview demand supply"],
+  ["rtmSell", "RTM Sell", "ovTrade", "bar", "#E8590C", "#FFA94D", "Intra-day Overview demand supply"],
+  ["damBuy", "DAM Buy", "ovTrade", "bar", "#0B7285", "#3BC9DB", "Intra-day Overview demand supply"],
+  ["damSell", "DAM Sell", "ovTrade", "bar", "#C2255C", "#F783AC", "Intra-day Overview demand supply"],
+
+  ["damMcv", "DAM MCV", "ovMarket", "area", "#4DABF7", "#339AF0", "Intra-day Overview market watch"],
+  ["rtmMcv", "RTM MCV", "ovMarket", "bar", "#F59F00", "#FCC419", "Intra-day Overview market watch"],
+  ["damMcp", "DAM MCP", "ovMarket", "line", "#C92A2A", "#FF6B6B", "Intra-day Overview market watch"],
+  ["rtmMcp", "RTM MCP", "ovMarket", "dash", "#2B8A3E", "#69DB7C", "Intra-day Overview market watch"],
 
   ["plantDc", "DC (declared capacity)", "plants", "line", "#1C7ED6", "#74C0FC", "Plant DC vs SG"],
   ["optimizedSg", "Optimized SG", "plants", "line", "#F08C00", "#FFC078", "Plant DC vs SG"],
