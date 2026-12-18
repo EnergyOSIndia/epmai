@@ -15,6 +15,7 @@ import { ReportLibrary } from "@/components/ReportLibrary";
 import { chartTitle } from "@/pages/AllModules/shared/ModuleSections";
 import { useHorizon, useHorizonModule } from "@/lib/horizon";
 import { MODULE_PAGES } from "@/pages/AllModules";
+import { IntradayOverviewPage } from "@/components/overview/IntradayOverviewPage";
 
 /** Planning horizon (/horizon): a module's page comes from AllModules/<Module>/<Module><Horizon>.tsx;
  *  the Overview tab (every module at the horizon) is laid out here. */
@@ -25,6 +26,8 @@ export function PlanningHorizonPage() {
     const Page = MODULE_PAGES[mod].horizons[tf].Plan;
     return <Page />;
   }
+  // Intra-day: the management snapshot (weather, demand supply, market watch, each with its block table).
+  if (tf === "id") return <IntradayOverviewPage />;
   if (tf === "mo") return <OverviewMonthAhead />;
   if (tf === "yr") return <OverviewYearAhead />;
   if (tf === "lt") return <OverviewLongTerm />;
