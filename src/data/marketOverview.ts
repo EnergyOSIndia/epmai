@@ -50,15 +50,43 @@ async function get<T>(route: string, q: Record<string, string>): Promise<T> {
   return res.json();
 }
 
-/** All three for one day (Intra-day: data_id 102100), in parallel. */
-export async function fetchMarketOverview(date: string): Promise<MarketOverview> {
-  const q = { from_date: date, to_date: date };
+/** The horizons: 102100 Intra-day, 102110 Day ahead (one row of 96 blocks per day), 102120 Week ahead
+ *  (Mon–Sun), 102130 Month ahead, 102140 Year ahead (one averaged row, see fetchPeriodOverview). */
+export type OverviewDataId = 102100 | 102110 | 102120 | 102130 | 102140;
+
+/** All three for a day / week / month, in parallel. */
+export async function fetchMarketOverview(from: string, to: string = from, dataId: OverviewDataId = 102100): Promise<MarketOverview> {
+  const q = { from_date: from, to_date: to, data_id: String(dataId) };
   const [weather, demandSupply, marketWatch] = await Promise.all([
-    get<OvWeather>("weather", { ...q, data_id: "102100" }),
-    get<OvDemandSupply>("demand-supply", { ...q, data_id: "102100" }),
+    get<OvWeather>("weather", q),
+    get<OvDemandSupply>("demand-supply", q),
     get<OvMarketWatch>("market-watch", q),
   ]);
   return { weather, demandSupply, marketWatch };
+}
+
+/* ── Week / Month / Year ahead: the period's average day ──────────────────────────────────────── */
+
+/** The period's row meta at Week / Month / Year: "W26-51", its dates, how many days have actuals
+ *  (demand-supply / weather) and the last of them (null when the period has not started). */
+export interface OvPeriodMeta { period?: string; period_from?: string; period_to?: string; days_with_data?: number; data_till?: string | null }
+
+/** Week (102120) / Month (102130) / Year (102140) ahead: each route returns ONE averaged entry of 96
+ *  blocks for exactly one ISO week / calendar month / calendar year (actual data so far; future
+ *  periods carry only the forecast demand). Dated `from` so the page reads it like a single day. */
+export async function fetchPeriodOverview(from: string, to: string, dataId: 102120 | 102130 | 102140): Promise<MarketOverview> {
+  const q = { from_date: from, to_date: to, data_id: String(dataId) };
+  const [weather, demandSupply, marketWatch] = await Promise.all([
+    get<OvWeather>("weather", q),
+    get<OvDemandSupply>("demand-supply", q),
+    get<OvMarketWatch>("market-watch", q),
+  ]);
+  const one = <T extends object>(rows: T[]) => rows.slice(0, 1).map((r) => ({ ...r, date: from }));
+  return {
+    weather: { ...weather, data: one(weather.data) },
+    demandSupply: { ...demandSupply, current_block: null, data: one(demandSupply.data) },
+    marketWatch: { ...marketWatch, data: one(marketWatch.data), market_snapshot: one(marketWatch.market_snapshot) },
+  };
 }
 
 // Names for the weather location codes (Madhya Pradesh cities and the Puducherry regions).
