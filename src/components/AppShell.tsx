@@ -133,7 +133,9 @@ export function AppShell() {
     // Planning horizon Real-time / Intra-day Demand and Supply (and Intra-day Market Intelligence)
     // are the Day-ahead page too.
     (pathname === "/horizon" && (planTf === "dr" || planTf === "id") && (planMod === "demand" || planMod === "supply")) ||
-    (pathname === "/horizon" && planTf === "id" && (planMod === "mi" || planMod === "overview"));
+    (pathname === "/horizon" && planTf === "id" && planMod === "mi") ||
+    // The Overview from Intra-day to Month ahead is the market overview page.
+    (pathname === "/horizon" && planMod === "overview" && (planTf === "id" || planTf === "da" || planTf === "wk" || planTf === "mo"));
   // The Long-term horizon lays out the full-screen load-profile / box-plot grids and the wide
   // analytics view, so it claims the full window too.
   const isHorizonLongTerm = (pathname === "/horizon" || isModulePage) && planTf === "lt";

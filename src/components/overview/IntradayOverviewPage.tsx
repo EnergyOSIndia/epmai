@@ -1,17 +1,21 @@
-// Details → Intra-day → Demand → Overview: the management snapshot for one day, three rows of chart +
-// block table — Weather (chart for one location, a card per location), Demand Supply (gap bars, supply,
-// demand, IEX trades; supply by category and by technology) and Market Watch IEX (DAM / RTM MCV and
-// MCP; the block's market snapshot).
-// Data: overview-Market-supply-routes/{weather, demand-supply, market-watch} (data_id 102100), saved in
-// IndexedDB; Sync re-calls the APIs. Clicking a chart picks its block for the tables.
+// Planning horizon → Intra-day / Day ahead / Week ahead / Month ahead → Overview: the management snapshot
+// for one day, three rows of chart + block table — Weather (chart for one location, a card per location),
+// Demand Supply (gap bars, supply, demand, IEX trades; supply by category and by technology) and Market
+// Watch IEX (DAM / RTM MCV and MCP; the block's market snapshot). Week / Month load the whole period and
+// show its average day (see fetchPeriodOverview).
+// Data: overview-Market-supply-routes/{weather, demand-supply, market-watch} (data_id 102100 / 102110 /
+// 102120 / 102130), saved in IndexedDB; Sync re-calls the APIs. Clicking a chart picks its block for the tables.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChartOptions } from "@highcharts/react";
 import { Chart } from "@/components/chart/HChart";
 import { SyncDbButton } from "@/components/SyncDbButton";
 import { BlockSelect, DayNavigator } from "@/components/weeksupply/DayControls";
+import { WeekNavigator } from "@/components/weeksupply/WeekNavigator";
+import { MonthNavigator } from "@/components/weeksupply/MonthNavigator";
+import { YearNavigator } from "@/components/weeksupply/SupplyPeriodPage";
 import { InteractiveLegend, type LegendItem } from "@/components/dayahead/InteractiveLegend";
 import { supplyTooltipHtml, type TipRow } from "@/components/weeksupply/SupplyTooltip";
-import { blockRange, currentBlock, isoOf, parseIso, todayIso } from "@/components/weeksupply/weekSupplyData";
+import { blockRange, currentBlock, getWeekRange, isoOf, monthDays, monthStart, parseIso, todayIso } from "@/components/weeksupply/weekSupplyData";
 import { cachedJson } from "@/lib/idbCache";
 import { cn } from "@/lib/utils";
 import { Cloud, CloudSun, Sun } from "lucide-react";
@@ -19,7 +23,7 @@ import { toWeatherDay, weatherSummary, type Weather, type WeatherDay } from "@/l
 import type { WeatherBlocks } from "@/store/features/demandTypes";
 import { colorOf, lg } from "@/theme/legendColors";
 import { useLegendColors } from "@/theme/LegendColorsProvider";
-import { fetchMarketOverview, placeOf, type MarketOverview, type OvSide, type OvWeatherReading } from "@/data/marketOverview";
+import { fetchMarketOverview, fetchPeriodOverview, placeOf, type MarketOverview, type OverviewDataId, type OvPeriodMeta, type OvSide, type OvWeatherReading } from "@/data/marketOverview";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Highcharts callback contexts */
 
@@ -150,39 +154,107 @@ const TH = "px-2 py-1.5 text-left text-[10.5px] font-semibold uppercase tracking
 const TD = "px-2 py-2 text-[12px]";
 const ZEBRA = "bg-muted/50";
 
+/** The Overview's horizons: Intra-day and Day ahead show one day; Week ahead (Mon–Sun), Month ahead
+ *  and Year ahead show the period's average day (the API averages it). */
+export type OverviewHorizon = "id" | "da" | "wk" | "mo" | "yr";
+const DATA_ID: Record<OverviewHorizon, OverviewDataId> = { id: 102100, da: 102110, wk: 102120, mo: 102130, yr: 102140 };
+const PERIOD_NAME: Partial<Record<OverviewHorizon, string>> = { wk: "week", mo: "month", yr: "year" };
+const addDays = (iso: string, n: number) => { const d = parseIso(iso); d.setDate(d.getDate() + n); return isoOf(d); };
+
+/** The picked day's slice of a period's data (every chart / table reads `data[0]`). */
+function dayOf(o: MarketOverview, date: string): MarketOverview {
+  const one = <T extends { date: string }>(rows: T[]) => rows.filter((r) => r.date === date);
+  return {
+    weather: { ...o.weather, data: one(o.weather.data) },
+    demandSupply: { ...o.demandSupply, data: one(o.demandSupply.data) },
+    marketWatch: { ...o.marketWatch, data: one(o.marketWatch.data), market_snapshot: one(o.marketWatch.market_snapshot) },
+  };
+}
+
 export function IntradayOverviewPage() {
+  return <MarketOverviewPage horizon="id" />;
+}
+
+export function MarketOverviewPage({ horizon }: { horizon: OverviewHorizon }) {
   const today = todayIso();
-  const [date, setDate] = useState(today);
+  // The picked day; the period (one day, its Mon–Sun week or its month) follows from it.
+  // Day ahead opens on tomorrow, the others on today.
+  const [date, setDate] = useState(() => (horizon === "da" ? addDays(today, 1) : today));
   const isToday = date === today;
   const [block, setBlock] = useState(() => currentBlock());
-  const now = isToday ? currentBlock() : null;
-  const minDay = useMemo(() => { const d = parseIso(today); d.setDate(d.getDate() - 1); return isoOf(d); }, [today]);
-  const maxDay = useMemo(() => { const d = parseIso(today); d.setDate(d.getDate() + 1); return isoOf(d); }, [today]);
+  // "now" for the charts: the current block today; −1 on a later day (its supply is all forecast, dotted).
+  // Week / Month / Year show the period's average day (no "now": it is not one date).
+  const avg = horizon === "wk" || horizon === "mo" || horizon === "yr";
+  const now = avg ? null : isToday ? currentBlock() : date > today ? -1 : null;
+  const { from, to, days } = useMemo(() => {
+    if (horizon === "wk") { const w = getWeekRange(parseIso(date)).days; return { from: isoOf(w[0]), to: isoOf(w[6]), days: w }; }
+    if (horizon === "mo") { const m = monthDays(monthStart(parseIso(date))); return { from: isoOf(m[0]), to: isoOf(m[m.length - 1]), days: m }; }
+    if (horizon === "yr") {
+      const y = parseIso(date).getFullYear();
+      const n = Math.round((new Date(y + 1, 0, 1).getTime() - new Date(y, 0, 1).getTime()) / 86400000);
+      return { from: `${y}-01-01`, to: `${y}-12-31`, days: Array.from({ length: n }, (_, i) => new Date(y, 0, 1 + i)) };
+    }
+    return { from: date, to: date, days: [parseIso(date)] };
+  }, [horizon, date]);
+  // A new period opens on today when it holds today, else on its first day.
+  const openPeriod = (first: Date, last: Date) => { const a = isoOf(first), b = isoOf(last); setDate(a <= today && today <= b ? today : a); };
+  const nav = (() => {
+    if (horizon === "wk") {
+      const mon = getWeekRange(parseIso(date)).monday;
+      const max = getWeekRange(parseIso(addDays(today, 14))).monday; // up to the week after next
+      const shift = (dir: -1 | 1) => { const w = getWeekRange(parseIso(addDays(isoOf(mon), dir * 7))); openPeriod(w.days[0], w.days[6]); };
+      return <WeekNavigator monday={mon} canNext={mon < max} onShift={shift} />;
+    }
+    if (horizon === "mo") {
+      const first = monthStart(parseIso(date));
+      const cur = monthStart(parseIso(today));
+      const max = new Date(cur.getFullYear(), cur.getMonth() + 3, 1); // up to three months ahead
+      const shift = (dir: -1 | 1) => { const m = monthDays(new Date(first.getFullYear(), first.getMonth() + dir, 1)); openPeriod(m[0], m[m.length - 1]); };
+      return <MonthNavigator first={first} canNext={first < max} onShift={shift} />;
+    }
+    if (horizon === "yr") {
+      // A calendar year (the API takes only whole years); up to next year (forecast only).
+      const y = parseIso(date).getFullYear(), max = parseIso(today).getFullYear() + 1;
+      const shift = (dir: -1 | 1) => { const n = y + dir; openPeriod(new Date(n, 0, 1), new Date(n, 11, 31)); };
+      return <YearNavigator year={y} canNext={y < max} onShift={shift} />;
+    }
+    // Intra-day: yesterday to tomorrow. Day ahead: a week either side of today.
+    const [minDay, maxDay] = horizon === "id" ? [addDays(today, -1), addDays(today, 1)] : [addDays(today, -7), addDays(today, 7)];
+    return <DayNavigator date={date} onChange={(d) => setDate(d < minDay ? minDay : d > maxDay ? maxDay : d)} canNext={date < maxDay} canPrev={date > minDay} />;
+  })();
 
-  const [res, setRes] = useState<{ date: string; data: MarketOverview | null; error: string | null } | null>(null);
-  const load = useCallback((sync: boolean) => cachedJson(`market-overview:102100:${date}`, () => fetchMarketOverview(date), sync), [date]);
+  const dataId = DATA_ID[horizon];
+  const key = `market-overview${avg ? "-period-avg" : ""}:${dataId}:${from}:${to}`;
+  const [res, setRes] = useState<{ key: string; data: MarketOverview | null; error: string | null } | null>(null);
+  const load = useCallback((sync: boolean) => cachedJson(key, () => (avg ? fetchPeriodOverview(from, to, dataId as 102120 | 102130 | 102140) : fetchMarketOverview(from, to, dataId)), sync), [key, from, to, dataId, avg]);
   useEffect(() => {
     let alive = true;
     load(false).then(
-      ({ value }) => { if (alive) setRes({ date, data: value, error: null }); },
-      (e: Error) => { if (alive) setRes({ date, data: null, error: e.message }); },
+      ({ value }) => { if (alive) setRes({ key, data: value, error: null }); },
+      (e: Error) => { if (alive) setRes({ key, data: null, error: e.message }); },
     );
     return () => { alive = false; };
-  }, [load, date]);
-  // Today's saved copy goes stale as the day goes on: re-check the APIs once when it opens.
+  }, [load, key]);
+  // A saved copy of a period that holds today goes stale as the day goes on: re-check the APIs once.
+  const holdsToday = from <= today && today <= to;
   const synced = useRef<string | null>(null);
   useEffect(() => {
-    if (!isToday || res?.date !== date || synced.current === date) return;
-    synced.current = date;
-    load(true).then(({ value, changed }) => { if (changed) setRes({ date, data: value, error: null }); }, () => { /* keep the saved copy */ });
-  }, [isToday, res, date, load]);
+    if (!holdsToday || res?.key !== key || synced.current === key) return;
+    synced.current = key;
+    load(true).then(({ value, changed }) => { if (changed) setRes({ key, data: value, error: null }); }, () => { /* keep the saved copy */ });
+  }, [holdsToday, res, key, load]);
   const sync = useCallback(async () => {
     const { value, changed } = await load(true);
-    setRes({ date, data: value, error: null });
+    setRes({ key, data: value, error: null });
     return changed;
-  }, [load, date]);
-  const loading = res?.date !== date;
-  const data = loading ? null : res?.data ?? null;
+  }, [load, key]);
+  const loading = res?.key !== key;
+  const period = loading ? null : res?.data ?? null;
+  // Week / Month / Year: the period's average day comes as one row (fetchPeriodOverview).
+  const data = useMemo(() => (!period ? null : avg ? period : dayOf(period, date)), [period, avg, date]);
+  // The averaged row's period: days with actual data so far and the last of them.
+  const periodMeta = avg ? (data?.demandSupply.data[0] as OvPeriodMeta | undefined) : undefined;
+  const hasMw = !!data?.marketWatch.data[0]?.blocks.some((b) => b.dam_mcp != null || b.dam_mcv != null || b.rtm_mcp != null || b.rtm_mcv != null);
 
   // Weather: the chart shows one location; the first one until another is picked (card click or select).
   const wBlocks = data?.weather.data[0]?.blocks ?? [];
@@ -215,7 +287,10 @@ export function IntradayOverviewPage() {
     // The whole window width, like Market Intelligence's Market Detail.
     <div className="-mx-2 -mt-4 space-y-2 rounded-[10px] border bg-card p-2 lg:-mx-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <DayNavigator date={date} onChange={(d) => setDate(d < minDay ? minDay : d > maxDay ? maxDay : d)} canNext={date < maxDay} canPrev={date > minDay} />
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {nav}
+          {avg && <span className="text-[11.5px] text-muted-foreground">Average day of the {PERIOD_NAME[horizon]} · {periodMeta?.days_with_data ?? 0} of {days.length} days with data{periodMeta?.data_till ? ` (till ${periodMeta.data_till.split("-").reverse().join("-")})` : ""}</span>}
+        </div>
         <div className="flex items-center gap-2">
           <BlockSelect block={block} onChange={setBlock} />
           <SyncDbButton onSync={sync} />
@@ -226,14 +301,16 @@ export function IntradayOverviewPage() {
       <Row
         chart={
           // The Demand page's weather card (hourly icons, wind bars, summary) in Highcharts, with demand.
-          <WeatherPanel weather={weather} date={date} location={location} locations={locations} onLocation={setLoc}
+          <WeatherPanel weather={weather} date={avg ? "" : date} avg={avg} location={location} locations={locations} onLocation={setLoc}
             actual={actualHourly} forecast={forecastHourly} onPick={setBlock} />
         }
         table={
           <TableCard title={`Weather Forecast Details (${blockRange(block)})`}>
             {loading ? <Empty text="Loading…" /> : !locations.length ? <Empty /> : (
-              <div className="grid grid-cols-2 gap-2">
-                {locations.map((l) => <WeatherTile key={l} name={placeOf(l)} w={wBlocks[block]?.weather[l] ?? null} active={l === location} onClick={() => setLoc(l)} />)}
+              // Four cards in view (2 × 2, each row half the box), the rest a scroll away; read-only — the
+              // chart's location is picked with its own select.
+              <div className="grid h-full snap-y snap-mandatory grid-cols-2 gap-2 [grid-auto-rows:calc((100%-0.5rem)/2)]">
+                {locations.map((l) => <WeatherTile key={l} name={placeOf(l)} w={wBlocks[block]?.weather[l] ?? null} />)}
               </div>
             )}
           </TableCard>
@@ -243,7 +320,7 @@ export function IntradayOverviewPage() {
       <Row
         chart={
           <ChartCard title="Demand Supply" note="faded area = forecast gap" legend={DS_LEGEND}>
-            {(h, hidden, onChart) => loading ? <Skeleton /> : !data?.demandSupply.data[0] ? <Empty /> : <DemandSupplyChart data={data} height={h} block={block} now={now} onPick={setBlock} hidden={hidden} onChart={onChart} />}
+            {(h, hidden, onChart) => loading ? <Skeleton /> : !data?.demandSupply.data[0] ? <Empty /> : <DemandSupplyChart data={data} height={h} block={block} now={now} avg={avg} onPick={setBlock} hidden={hidden} onChart={onChart} />}
           </ChartCard>
         }
         table={
@@ -256,7 +333,7 @@ export function IntradayOverviewPage() {
       <Row
         chart={
           <ChartCard title="Market Watch (IEX)" legend={MW_LEGEND}>
-            {(h, hidden, onChart) => loading ? <Skeleton /> : !data?.marketWatch.data[0] ? <Empty /> : <MarketWatchChart data={data} height={h} block={block} now={now} onPick={setBlock} hidden={hidden} onChart={onChart} />}
+            {(h, hidden, onChart) => loading ? <Skeleton /> : !hasMw ? <Empty text="No market data for this day yet." /> : <MarketWatchChart data={data!} height={h} block={block} now={now} onPick={setBlock} hidden={hidden} onChart={onChart} />}
           </ChartCard>
         }
         table={
@@ -277,7 +354,7 @@ const Row = ({ chart, table }: { chart: ReactNode; table: ReactNode }) => (
   </div>
 );
 
-type ChartProps = { data: MarketOverview; height: number; block: number; now: number | null; onPick: (b: number) => void; hidden: Set<string>; onChart: (c: any) => void };
+type ChartProps = { data: MarketOverview; height: number; block: number; now: number | null; avg?: boolean; onPick: (b: number) => void; hidden: Set<string>; onChart: (c: any) => void };
 
 const DS_LEGEND: LegendItem[] = [
   { key: "Surplus", label: "Surplus", color: lg("surplus"), mark: "area" },
@@ -305,15 +382,15 @@ const WX_LEGEND: LegendItem[] = [
   { key: "Temperature Feels Like", label: "Temperature Feels Like", color: lg("feelsLike"), mark: "line" },
   { key: "Humidity", label: "Humidity", color: lg("humidity"), mark: "line", dashed: true },
   { key: "Wind", label: "Wind", color: lg("wind"), mark: "bar" },
-  { key: "Dew Point", label: "Dew Point", color: lg("dewPoint"), mark: "line", dashed: true },
   { key: "Actual Demand", label: "Actual Demand", color: lg("actual"), mark: "line" },
   { key: "Forecast Demand", label: "Forecast Demand", color: lg("actual"), mark: "line", dashed: true },
 ];
 
 /** The weather card of the Demand page — summary row, hourly icons on top, wind bars with speed and
- *  gust arrow under them, temperature / feels-like / humidity / dew point — drawn with Highcharts,
+ *  gust arrow under them, temperature / feels-like / humidity — drawn with Highcharts,
  *  plus the day's actual demand and, after it, the forecast demand (dotted) on their own MW axis. */
-function WeatherPanel({ weather, date, location, locations, onLocation, actual, forecast, onPick }: {
+function WeatherPanel({ weather, date, avg = false, location, locations, onLocation, actual, forecast, onPick }: {
+  avg?: boolean;
   weather: Weather; date: string; location: string | null; locations: string[]; onLocation: (id: string) => void;
   actual: (number | null)[]; forecast: (number | null)[]; onPick: (b: number) => void;
 }) {
@@ -343,7 +420,7 @@ function WeatherPanel({ weather, date, location, locations, onLocation, actual, 
         </select>
       )}>
       {(h, hidden, onChart) => weather.loading ? <Skeleton /> : !day ? <Empty text="No weather data for this date." />
-        : <WeatherChart day={day} date={date} height={h} hidden={hidden} onChart={onChart} actual={actual} forecast={forecast} onPick={onPick} />}
+        : <WeatherChart day={day} date={date} avg={avg} height={h} hidden={hidden} onChart={onChart} actual={actual} forecast={forecast} onPick={onPick} />}
     </ChartCard>
   );
 }
@@ -357,7 +434,8 @@ function Stat({ label, value, color }: { label: string; value: string; color?: s
   );
 }
 
-function WeatherChart({ day, date, height, hidden, onChart, actual, forecast, onPick }: {
+function WeatherChart({ day, date, avg = false, height, hidden, onChart, actual, forecast, onPick }: {
+  avg?: boolean;
   day: WeatherDay; date: string; height: number; hidden: Set<string>; onChart: (c: any) => void;
   actual: (number | null)[]; forecast: (number | null)[]; onPick: (b: number) => void;
 }) {
@@ -371,23 +449,45 @@ function WeatherChart({ day, date, height, hidden, onChart, actual, forecast, on
   const options = useMemo((): ChartOptions => {
     const hrs = day.hours;
     const nowH = date === todayIso() ? Math.floor(currentBlock() / 4) : null;
-    // Everything but demand on the left axis (°C, km/h and humidity %): 0 up to the next 10 above the
-    // highest value shown; demand alone on the right.
+    // Every axis has the same 5 intervals, so the gridlines (left axis) meet a label on each side.
+    // Left: °C and km/h (temperature, feels-like, wind), from 0 (below only when a value is).
+    // Right: ONE label column for two scales — demand (MW) fitted to its values, and humidity 0–100 %
+    // (its own hidden axis) — each tick reads "18k · 80%", coloured like its line.
+    const STEPS = 5;
+    const fit = (vals: number[], fromZero: boolean) => {
+      if (!vals.length) return null;
+      let lo = Math.min(...vals), hi = Math.max(...vals);
+      if (fromZero) { lo = Math.min(0, lo); hi = Math.max(hi, 1); }
+      const nice = (x: number) => { const p = 10 ** Math.floor(Math.log10(x)), m = x / p; return ([1, 2, 2.5, 4, 5, 6, 8].find((s) => m <= s + 1e-9) ?? 10) * p; };
+      let step = nice(Math.max((hi - lo) / STEPS, 1e-6));
+      for (let k = 0; k < 6; k++) {
+        const min = Math.floor(lo / step) * step;
+        if (min + STEPS * step >= hi - 1e-9) return { min, max: min + STEPS * step, tickInterval: step, startOnTick: false, endOnTick: false };
+        step = nice(step * 1.01);
+      }
+      const min = Math.floor(lo / step) * step;
+      return { min, max: min + STEPS * step, tickInterval: step, startOnTick: false, endOnTick: false };
+    };
     const leftVals = hrs.flatMap((x) => [
       ...(hidden.has("Temperature") ? [] : [x.temp]), ...(hidden.has("Temperature Feels Like") ? [] : [x.feels]),
-      ...(hidden.has("Wind") ? [] : [x.wind]), ...(hidden.has("Humidity") ? [] : [x.hum]), ...(hidden.has("Dew Point") ? [] : [x.dew]),
+      ...(hidden.has("Wind") ? [] : [x.wind]),
     ]);
-    const lMax = Math.max(10, Math.ceil(Math.max(0, ...leftVals) / 10) * 10);
+    const left = fit(leftVals.length ? leftVals : [0, 10], true)!;
     const hasActual = actual.some((v) => v != null), hasForecast = forecast.some((v) => v != null);
+    const demandVals = [...(hidden.has("Actual Demand") ? [] : actual), ...(hidden.has("Forecast Demand") ? [] : forecast)].filter((v): v is number => v != null);
+    const dem = fit(demandVals, false);
+    const showHum = !hidden.has("Humidity");
+    const [demColor, humColor] = [lg("actual"), lg("humidity")];
     // The dotted forecast starts at the last actual hour, so the two lines join.
-    const last = actual.reduce<number>((m, v, i) => (v != null ? i : m), -1);
+    // (An average day draws both whole: its actual covers the days so far, its forecast the rest.)
+    const last = avg ? -1 : actual.reduce<number>((m, v, i) => (v != null ? i : m), -1);
     const fc = forecast.map((v, i) => (i === last && hasForecast ? (actual[i] == null ? null : { y: actual[i]!, custom: { bridge: true } }) : i > last ? v : null));
     const firstBlock = (i: number) => i * 4 + 1;
     const gustTurn = (x: { wind: number; gust: number }) => Math.round(Math.min(180, Math.max(0, (x.gust / (x.wind || 1) - 1) * 180)));
     const kfmt = (v: number) => (Math.abs(v) >= 1000 ? `${Math.round(v / 100) / 10}k` : String(v));
     return {
       chart: {
-        animation: false, height, spacing: [4, 4, 4, 2], backgroundColor: "transparent", style: { fontFamily: "inherit" }, alignTicks: false,
+        animation: false, height, spacing: [18, 4, 4, 2], backgroundColor: "transparent", style: { fontFamily: "inherit" }, alignTicks: false,
         events: {
           render(this: any) {
             onChart(this);
@@ -414,23 +514,33 @@ function WeatherChart({ day, date, height, hidden, onChart, actual, forecast, on
           plotBands: nowH == null ? [] : [{ from: nowH - 0.5, to: hrs.length - 0.5, color: aheadFill, zIndex: 0 }],
           crosshair: { color: GRID },
         },
+      ],
+      yAxis: [
         {
-          // Moon at night, sun by day, cloud when cloudy — one per hour above the plot.
-          linkedTo: 0, opposite: true, tickLength: 0, lineWidth: 0,
+          ...left, title: { text: "°C · km/h", align: "high", rotation: 0, offset: 0, y: -10, x: 0, textAlign: "left", style: AXIS },
+          labels: { style: AXIS }, gridLineColor: GRID, gridLineDashStyle: "Dash",
+        },
+        {
+          // Demand's scale; its labels also carry humidity at the same height.
+          ...(dem ?? { min: 0, max: 100, tickInterval: 20, startOnTick: false, endOnTick: false }),
+          opposite: true, gridLineWidth: 0, visible: !!dem || showHum,
+          title: {
+            useHTML: true, align: "high", rotation: 0, offset: 0, y: -10, textAlign: "right",
+            text: [dem && `<span style="color:${demColor}">MW</span>`, showHum && `<span style="color:${humColor}">%</span>`].filter(Boolean).join(" · "),
+            style: { ...AXIS, fontWeight: "600" },
+          },
           labels: {
-            useHTML: true, autoRotation: [0], step: 1,
+            useHTML: true, align: "left", x: 6,
             formatter(this: any) {
-              const x = hrs[this.pos];
-              if (!x) return "";
-              const [ch, c] = x.cloud >= 70 ? ["☁", "#94a3b8"] : x.day ? ["☀", "#f59e0b"] : ["☾", "#f59e0b"];
-              return `<span style="font-size:13px;color:${c}">${ch}</span>`;
+              const a = this.axis, f = (this.value - a.min) / (a.max - a.min || 1);
+              const d = dem ? `<span style="color:${demColor}">${kfmt(Math.round(this.value))}</span>` : "";
+              const h = showHum ? `<span style="color:${humColor}">${Math.round(f * 100)}%</span>` : "";
+              return `<span style="font-size:10px;white-space:nowrap">${[d, h].filter(Boolean).join(" · ")}</span>`;
             },
           },
         },
-      ],
-      yAxis: [
-        { min: 0, max: lMax, tickInterval: lMax > 60 ? 20 : 10, title: { text: "°C · km/h · %", style: AXIS }, labels: { style: AXIS }, gridLineColor: GRID, gridLineDashStyle: "Dash" },
-        { opposite: true, title: { text: "Demand (MW)", style: AXIS }, labels: { style: AXIS, formatter(this: any) { return kfmt(this.value); } }, gridLineWidth: 0, visible: hasActual || hasForecast },
+        // Humidity's own scale (0–100 %), not drawn: its values are read on the labels above.
+        { min: 0, max: 100, visible: false },
       ],
       tooltip: {
         shared: true, useHTML: true, outside: true, hideDelay: 0, animation: false, backgroundColor: "#ffffff", borderColor: GRID, borderRadius: 6, padding: 8,
@@ -439,7 +549,6 @@ function WeatherChart({ day, date, height, hidden, onChart, actual, forecast, on
           const rows: TipRow[] = ([
             ["Wind", "Wind", lg("wind"), x.wind], ["Wind", "Wind Gust", lg("windGust"), x.gust], ["Humidity", "Humidity", lg("humidity"), x.hum],
             ["Temperature", "Temperature", lg("temperature"), x.temp], ["Temperature Feels Like", "Temperature Feels Like", lg("feelsLike"), x.feels],
-            ["Dew Point", "Dew Point", lg("dewPoint"), x.dew],
             ["Actual Demand", "Actual Demand (MW)", lg("actual"), actual[i]], ["Forecast Demand", "Forecast Demand (MW)", lg("actual"), i > last ? forecast[i] : null],
           ] as const).filter(([k, , , v]) => !hidden.has(k) && v != null).map(([, name, color, value]) => ({ name, color, value: value! }));
           return supplyTooltipHtml(`Block ${firstBlock(i)}–${firstBlock(i) + 3} · ${hh}:00–${String(Number(hh) + 1).padStart(2, "0")}:00`, rows);
@@ -456,18 +565,32 @@ function WeatherChart({ day, date, height, hidden, onChart, actual, forecast, on
       series: showing<any>([
         { type: "column", name: "Wind", color: lg("wind"), opacity: 0.85, data: hrs.map((x) => x.wind) },
         { type: "spline", name: "Temperature", color: lg("temperature"), lineWidth: 2, zIndex: 4, data: hrs.map((x) => x.temp) },
-        { type: "spline", name: "Temperature Feels Like", color: lg("feelsLike"), lineWidth: 2, zIndex: 4, data: hrs.map((x) => x.feels) },
-        { type: "spline", name: "Humidity", color: lg("humidity"), lineWidth: 1.5, dashStyle: "Dash", zIndex: 4, data: hrs.map((x) => x.hum) },
-        { type: "spline", name: "Dew Point", color: lg("dewPoint"), lineWidth: 1.5, dashStyle: "Dash", zIndex: 4, data: hrs.map((x) => x.dew) },
+        {
+          type: "spline", name: "Temperature Feels Like", color: lg("feelsLike"), lineWidth: 2, zIndex: 6, data: hrs.map((x) => x.feels),
+          // Each hour's sky on the line: moon at night, sun by day, sun behind cloud when partly cloudy,
+          // cloud when cloudy.
+          dataLabels: {
+            enabled: true, useHTML: true, crop: false, overflow: "allow", allowOverlap: true, align: "center", verticalAlign: "middle", y: 0,
+            style: { textOutline: "none" },
+            formatter(this: any) {
+              const x = hrs[this.point.index];
+              if (!x) return "";
+              // Emoji, so each shows in its own colours (yellow sun, moon, grey cloud), not the line's.
+              const ch = x.cloud >= 70 ? "☁️" : x.day ? (x.cloud >= 35 ? "⛅" : "☀️") : "🌙";
+              return `<span style="font-size:19px;line-height:1;font-family:'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif">${ch}</span>`;
+            },
+          },
+        },
+        { type: "spline", name: "Humidity", yAxis: 2, color: lg("humidity"), lineWidth: 1.5, dashStyle: "Dash", zIndex: 4, data: hrs.map((x) => x.hum) },
         ...(hasActual ? [{ type: "line" as const, name: "Actual Demand", yAxis: 1, color: lg("actual"), lineWidth: 2, zIndex: 5, data: actual }] : []),
         ...(hasForecast ? [{ type: "line" as const, name: "Forecast Demand", yAxis: 1, color: lg("actual"), lineWidth: 2, dashStyle: "ShortDot" as const, zIndex: 5, data: fc }] : []),
       ], hidden),
     };
-  }, [day, date, height, hidden, onChart, actual, forecast, onPick, aheadFill]);
+  }, [day, date, avg, height, hidden, onChart, actual, forecast, onPick, aheadFill]);
   return <Chart options={options} />;
 }
 
-function WeatherTile({ name, w, active, onClick }: { name: string; w: OvWeatherReading | null; active: boolean; onClick: () => void }) {
+function WeatherTile({ name, w }: { name: string; w: OvWeatherReading | null }) {
   const rows: [string, string][] = [
     ["Feels like", w?.temperatureFeelsLike == null ? "—" : `${r2(w.temperatureFeelsLike)}°`],
     ["Humidity", w?.relativeHumidity == null ? "—" : `${Math.round(w.relativeHumidity)}%`],
@@ -477,8 +600,7 @@ function WeatherTile({ name, w, active, onClick }: { name: string; w: OvWeatherR
     ["Dew point", w?.temperatureDewPoint == null ? "—" : `${r2(w.temperatureDewPoint)}°`],
   ];
   return (
-    <button type="button" onClick={onClick}
-      className={cn("rounded-lg border p-2 text-left transition-colors hover:border-primary", active && "border-primary bg-primary/5")}>
+    <div className="flex min-h-0 snap-start flex-col overflow-hidden rounded-lg border p-2">
       <div className="text-[12px] font-bold">{name}</div>
       <div className="num text-[17px] font-bold leading-tight">{w?.temperature == null ? "—" : `${r2(w.temperature)}°`}</div>
       <dl className="mt-1 space-y-0.5 text-[11px]">
@@ -486,7 +608,7 @@ function WeatherTile({ name, w, active, onClick }: { name: string; w: OvWeatherR
           <div key={k} className="flex justify-between gap-2"><dt className="text-muted-foreground">{k}</dt><dd className="num">{v}</dd></div>
         ))}
       </dl>
-    </button>
+    </div>
   );
 }
 
@@ -519,44 +641,20 @@ function alignZero(l: number[], r: number[]) {
   return [axis(b.sl), axis(b.sr)] as const;
 }
 
-/** Two stacked column series that draw RTM and DAM on one bar without adding them: the lower piece is
- *  the smaller value (in its own colour), the upper piece the larger minus the smaller (in the larger
- *  one's colour), so the bar ends at the larger value. `dir` −1 draws below zero (sells). */
-function overlapBars(rtm: (number | null)[], dam: (number | null)[], rtmColor: string, damColor: string, dir: 1 | -1) {
-  type Piece = { y: number; color: string; custom: { key: string } };
-  const low: (Piece | null)[] = [], high: (Piece | null)[] = [];
-  const side = dir > 0 ? "Buy" : "Sell";
-  rtm.forEach((r, i) => {
-    const d = dam[i];
-    if (r == null && d == null) { low.push(null); high.push(null); return; }
-    const a = r ?? 0, b = d ?? 0;
-    const [small, smallColor, smallKey, big, bigColor, bigKey] = a <= b
-      ? [a, rtmColor, `RTM ${side}`, b, damColor, `DAM ${side}`] : [b, damColor, `DAM ${side}`, a, rtmColor, `RTM ${side}`];
-    low.push(small ? { y: dir * small, color: smallColor, custom: { key: smallKey } } : null);
-    high.push(big - small ? { y: dir * (big - small), color: bigColor, custom: { key: bigKey } } : null);
-  });
-  const common = { type: "column" as const, stack: "iex", custom: { bar: true }, showInLegend: false, enableMouseTracking: true };
-  // Highcharts stacks the first series furthest from zero, so the larger piece goes first.
-  return [
-    { ...common, name: dir > 0 ? "Buy (larger)" : "Sell (larger)", data: high },
-    { ...common, name: dir > 0 ? "Buy (smaller)" : "Sell (smaller)", data: low },
-  ];
-}
-
 /* ── Demand Supply ───────────────────────────────────────────────────────────────────────── */
 
-function DemandSupplyChart({ data, height, block, now, onPick, hidden, onChart }: ChartProps) {
+function DemandSupplyChart({ data, height, block, now, avg = false, onPick, hidden, onChart }: ChartProps) {
   const options = useMemo((): ChartOptions => {
     const blocks = data.demandSupply.data[0]?.blocks ?? [];
     // Gap: the API's surplus / deficit where there is an actual; supply − forecast after that (faded).
     const gap = blocks.map((b) => {
-      if (b.actual_demand != null) return { v: b.surplus ? b.surplus : b.deficit ?? null, actual: true };
+      if (b.actual_demand != null || avg) return { v: b.surplus ? b.surplus : b.deficit ?? null, actual: true };
       if (b.supply != null && b.forecasted_demand != null) return { v: r2(b.supply - b.forecasted_demand), actual: false };
       return { v: null, actual: false };
     });
     const pick = (pos: boolean, actual: boolean) => gap.map((g) => (g.v != null && g.actual === actual && (pos ? g.v > 0 : g.v < 0) ? g.v : null));
     // The forecast (dotted) series start at the last actual block, so solid and dotted join with no gap.
-    const lastActual = blocks.reduce((m, b, i) => (b.actual_demand != null ? i : m), -1);
+    const lastActual = avg ? -1 : blocks.reduce((m, b, i) => (b.actual_demand != null ? i : m), -1);
     const bridge = (vals: (number | null)[], at: number | null): (number | null | { y: number; custom: { bridge: true } })[] =>
       lastActual >= 0 && at != null && vals[lastActual] == null ? vals.map((v, i) => (i === lastActual ? { y: at, custom: { bridge: true } } : v)) : vals;
     const gapAt = lastActual >= 0 ? gap[lastActual].v : null;
@@ -564,9 +662,9 @@ function DemandSupplyChart({ data, height, block, now, onPick, hidden, onChart }
     // Each axis fits what is shown on it (hiding a series re-fits it), and both share one zero line.
     const on = (n: string) => !hidden.has(n);
     const nums = (a: (number | null)[]) => a.filter((v): v is number => v != null);
-    // RTM and DAM bars stand side by side (not on top of each other), so each reaches its own value.
-    const buys = blocks.map((b) => Math.max(on("RTM Buy") ? b.rtm_buy ?? 0 : 0, on("DAM Buy") ? b.dam_buy ?? 0 : 0));
-    const sells = blocks.map((b) => -Math.max(on("RTM Sell") ? b.rtm_sell ?? 0 : 0, on("DAM Sell") ? b.dam_sell ?? 0 : 0));
+    // RTM and DAM are stacked (added) on one bar, so a bar reaches their total.
+    const buys = blocks.map((b) => (on("RTM Buy") ? b.rtm_buy ?? 0 : 0) + (on("DAM Buy") ? b.dam_buy ?? 0 : 0));
+    const sells = blocks.map((b) => -((on("RTM Sell") ? b.rtm_sell ?? 0 : 0) + (on("DAM Sell") ? b.dam_sell ?? 0 : 0)));
     const lineVals = (names: readonly ("Supply" | "Actual Demand" | "Forecast Demand" | "Rostering")[]) => names
       .filter(on).flatMap((n) => nums(col(({ Supply: "supply", "Actual Demand": "actual_demand", "Forecast Demand": "forecasted_demand", Rostering: "rostering" } as const)[n])));
     // Supply and Demand (actual, and its forecast continuation) read on the right axis with the gap.
@@ -583,7 +681,7 @@ function DemandSupplyChart({ data, height, block, now, onPick, hidden, onChart }
     return {
       ...base,
       // Surplus / Deficit as areas on the right (gap) axis; IEX buy / sell bars (buys up, sells down;
-      // RTM and DAM overlapped on one bar) and the Supply / Demand / Rostering lines on the left; one shared zero line.
+      // RTM and DAM stacked on one bar) and the Supply / Demand / Rostering lines on the left; one shared zero line.
       // After "Now" the lines go dashed.
       plotOptions: { ...base.plotOptions, area: { lineWidth: 1.5, threshold: 0 }, column: { ...base.plotOptions!.column, stacking: "normal", groupPadding: 0.1, pointPadding: 0 } },
       tooltip: {
@@ -592,7 +690,7 @@ function DemandSupplyChart({ data, height, block, now, onPick, hidden, onChart }
           const i = this.points[0].point.index, b = blocks[i];
           const bars: TipRow[] = ([["RTM Buy", lg("rtmBuy"), b.rtm_buy], ["RTM Sell", lg("rtmSell"), b.rtm_sell], ["DAM Buy", lg("damBuy"), b.dam_buy], ["DAM Sell", lg("damSell"), b.dam_sell]] as const)
             .filter(([n, , v]) => on(n) && v != null).map(([name, color, value]) => ({ name, color, value: value! }));
-          return supplyTooltipHtml(`Block ${i + 1} (${blockRange(i)})`, [...tipRows(this.points.filter((p: any) => !p.series.options.custom?.bar)), ...bars]);
+          return supplyTooltipHtml(`Block ${i + 1} (${blockRange(i)})`, [...tipRows(this.points.filter((p: any) => !p.series.options.custom?.stacked)), ...bars]);
         },
       },
       series: showing<any>([
@@ -604,14 +702,13 @@ function DemandSupplyChart({ data, height, block, now, onPick, hidden, onChart }
         { type: "line", name: "Actual Demand", yAxis: 1, color: lg("actual"), lineWidth: 2, zIndex: 5, data: col("actual_demand") },
         { type: "line", name: "Forecast Demand", yAxis: 1, color: lg("actual"), lineWidth: 2, dashStyle: "Dash", zIndex: 5, data: bridge(col("forecasted_demand"), lastActual >= 0 ? blocks[lastActual].actual_demand : null) },
         { type: "line", name: "Rostering", color: lg("rostering"), lineWidth: 1.5, dashStyle: "Dash", zIndex: 5, data: col("rostering") },
-        // One bar per block: buys up, sells down. RTM and DAM overlap rather than add up — the smaller of
-        // the two from zero in its colour, the rest of the larger one above it in the other colour
-        // (e.g. DAM Buy 10, RTM Buy 6: RTM colour to 6, DAM colour from 6 to 10).
-        ...overlapBars(blocks.map((b) => (on("RTM Buy") ? b.rtm_buy : null)), blocks.map((b) => (on("DAM Buy") ? b.dam_buy : null)), lg("rtmBuy"), lg("damBuy"), 1),
-        ...overlapBars(blocks.map((b) => (on("RTM Sell") ? b.rtm_sell : null)), blocks.map((b) => (on("DAM Sell") ? b.dam_sell : null)), lg("rtmSell"), lg("damSell"), -1),
+        // One stacked bar per block: buys up (DAM Buy from zero, RTM Buy on top), sells down (DAM Sell,
+        // then RTM Sell below it); each piece is its own value, the bar their total.
+        ...([["RTM Buy", lg("rtmBuy"), "rtm_buy", 1], ["DAM Buy", lg("damBuy"), "dam_buy", 1], ["RTM Sell", lg("rtmSell"), "rtm_sell", -1], ["DAM Sell", lg("damSell"), "dam_sell", -1]] as const)
+          .map(([name, color, k, dir]) => ({ type: "column" as const, name, color, stack: "iex", custom: { stacked: true }, data: blocks.map((b) => (b[k] == null ? null : dir * b[k]!)) })),
       ], hidden),
     };
-  }, [data, height, block, now, onPick, hidden, onChart]);
+  }, [data, height, block, now, avg, onPick, hidden, onChart]);
   return <Chart options={options} />;
 }
 
