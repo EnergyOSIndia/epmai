@@ -58,6 +58,7 @@ const DEFS = [
   ["wind", "Wind", "weather", "line", "#3B5BDB", "#748FFC", "Weather card, Tune-up weather"],
   ["windGust", "Wind Gust", "weather", "dash", "#1098AD", "#66D9E8", "Weather card, Tune-up weather"],
   ["dewPoint", "Dew Point", "weather", "dash", "#099268", "#38D9A9", "Weather card"],
+  ["windBar", "Wind (bars)", "weather", "bar", "#4FC3E8", "#4DABF7", "Overview weather chart: wind bars"],
   ["cloudCover", "Cloud Cover", "weather", "line", "#5C677D", "#ADB5BD", "Tune-up weather"],
   ["forecastAhead", "Forecast ahead (shading)", "weather", "area", "#BAC8FF", "#364FC7", "Weather card: hours still to come"],
 
