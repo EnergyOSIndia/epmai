@@ -231,6 +231,11 @@ export function systemBucketsFromApi(ranges: { range: string; percent: number }[
   return SYSTEM_RANGES.map((lbl, k) => (ranges.find((r) => norm(r.range) === norm(lbl)) ?? ranges[k])?.percent ?? 0);
 }
 
+/** The API's mape_error_ranges → the % per band in its order (7 bands, as errorBuckets); null if absent. */
+export function errorRangesOf(r: { percent: number }[] | null | undefined): number[] | null {
+  return r && r.length === 7 ? r.map((x) => Number(x.percent) || 0) : null;
+}
+
 export function errorBuckets(mape: number[] | null, step: number): number[] {
   const out = new Array(7).fill(0);
   if (!mape?.length) return out;

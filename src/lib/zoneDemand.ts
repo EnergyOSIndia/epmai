@@ -16,6 +16,7 @@ import BASE_URL from "../../BASE_URL";
 import { authFetch, readApiError } from "@/lib/auth";
 import { BLOCKS, toWeatherDay, todayIso, type WeatherDay } from "@/lib/dayahead";
 import type { MeanForecastLine, WeatherBlocks } from "@/store/features/demandTypes";
+import { stateParam } from "@/lib/locations";
 
 export type ZoneId = "central" | "east" | "west";
 // MP's three zones are its three discoms: shown as "East Discom (ED)" etc.
@@ -60,7 +61,8 @@ type Summary = { mape?: number | null; system_mape?: number | null; manual_mape?
  *  `division` (its location_id) the same from division-demand/data | /average. */
 async function loadZoneLine(zone: ZoneId, dataId: number, from: string, to: string, division?: number | null, by: ForecastedBy = "System"): Promise<ZoneLine> {
   const q: Record<string, string> = division
-    ? { state: "MP", discom: zone, location_id: String(division), data_id: String(dataId), from_date: from, to_date: to, forecasted_by: by }
+    // `state`: the state's name from the location list (the API takes "State01", not "MP").
+    ? { state: await stateParam(), discom: zone, location_id: String(division), data_id: String(dataId), from_date: from, to_date: to, forecasted_by: by }
     : { discom: zone, data_id: String(dataId), from_date: from, to_date: to, forecasted_by: by };
   const base = division ? "division-demand" : "zone-demand";
   const line: ZoneLine = { actual: emptyCol(), forecast: emptyCol(), udm: emptyCol(), mape: emptyCol(), periodMape: null };
@@ -247,7 +249,7 @@ export function useDivisions(zone: ZoneId | null) {
   useEffect(() => {
     if (!zone) return;
     if (!divisionLoads.has(zone)) {
-      const p = getJson("division-demand/divisions", { state: "MP", discom: zone })
+      const p = stateParam().then((state) => getJson("division-demand/divisions", { state, discom: zone }))
         .then((j) => ((j.divisions as Division[] | undefined) ?? []).filter((d) => d && d.location_id));
       p.catch(() => divisionLoads.delete(zone));
       divisionLoads.set(zone, p);

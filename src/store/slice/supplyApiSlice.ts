@@ -210,7 +210,7 @@ type AvgSupplyResponse = { days: number; data?: AvgSupplyRow[]; plant_data?: Pla
 const bandLow = (band: string) => { const m = band.match(/[\d.]+/); return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER; };
 
 /** data_id of each Planning horizon for avg-supply. */
-export const AVG_SUPPLY_ID = { intraday: 102100, day: 102110, week: 102120, month: 102130 } as const;
+export const AVG_SUPPLY_ID = { intraday: 102100, day: 102110, week: 102120, month: 102130, year: 102140 } as const;
 
 /** avg-supply (category + technology) → one SupplyDayDetail labelled `label`; null when all zero.
  *  `withVc` (Intra-day / Day-ahead): also new-avg-supply?group_by=variable_cost — the variable-cost

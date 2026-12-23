@@ -155,6 +155,7 @@ export interface MeanDemandForecastApiResponse {
         client_id: string | null;
         created_at: string;
         period_mape?: number;
+        mape_error_ranges?: { error_range: string; blocks: number; percent: number }[];
         blocks: {
             block: number;
             forecast_value: number;
@@ -174,6 +175,9 @@ export interface MeanForecastLine {
     roastering: number[] | null;
     udm: number[] | null;
     periodMape: number | null;
+    /** The API's mape_error_ranges as the % of blocks in each band (0–1, 1–2 … >6 %), in its order;
+     *  null when the API sends none (the page then counts the bands from the per-block MAPE). */
+    errorRanges?: number[] | null;
 }
 
 /** A period's mean forecast from the API; `system` / `manual` null when the API has none. */
