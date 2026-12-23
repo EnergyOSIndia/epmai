@@ -215,10 +215,14 @@ export const AVG_SUPPLY_ID = { intraday: 102100, day: 102110, week: 102120, mont
 /** avg-supply (category + technology) → one SupplyDayDetail labelled `label`; null when all zero.
  *  `withVc` (Intra-day / Day-ahead): also new-avg-supply?group_by=variable_cost — the variable-cost
  *  bands per block and every plant's SG with its variable cost. */
-async function loadAvgSupply(data_id: number, from_date: string, to_date: string, label: string, withVc = false): Promise<{ days: number; detail: SupplyDayDetail | null }> {
+async function loadAvgSupply(data_id: number, from_date: string, to_date: string, label: string, withVc = false, season?: { code: string; year: number }): Promise<{ days: number; detail: SupplyDayDetail | null }> {
+    // A season (Year ahead · Season wise): plant-supply/season-supply?period_code&year for all three
+    // groupings (same rows and plant_data as avg-supply / new-avg-supply).
     const load = async (group_by: "category" | "technology" | "variable_cost", path = "avg-supply") => {
-        const query = new URLSearchParams({ data_id: String(data_id), from_date, to_date, group_by, include_blocks: "true" });
-        const res = await authFetch(`${BASE_URL}plant-supply/${path}?${query.toString()}`, { headers: { accept: "*/*" } });
+        const query = season
+            ? new URLSearchParams({ period_code: season.code, year: String(season.year), group_by, include_blocks: "true" })
+            : new URLSearchParams({ data_id: String(data_id), from_date, to_date, group_by, include_blocks: "true" });
+        const res = await authFetch(`${BASE_URL}plant-supply/${season ? "season-supply" : path}?${query.toString()}`, { headers: { accept: "*/*" } });
         if (!res.ok) {
             let detail = res.statusText;
             try { const b = await res.json(); detail = b?.detail?.message ?? detail; } catch { /* keep statusText */ }
@@ -289,10 +293,10 @@ export const fetchDayAvgSupply = createAsyncThunk<{ date: string; detail: Supply
 // own key with `withVc`, so older saved copies without them are fetched again); `sync: true` re-calls the API.
 export const fetchPeriodAvgSupply = createAsyncThunk<
     { from: string; to: string; days: number; detail: SupplyDayDetail | null; changed: boolean },
-    { data_id: number; from_date: string; to_date: string; sync?: boolean; withVc?: boolean }
->("supply/fetchPeriodAvgSupply", async ({ data_id, from_date, to_date, sync, withVc = false }) => {
-    const { value, changed } = await cachedJson(`avg-supply-v3:${withVc ? "vc:" : ""}${data_id}:${from_date}:${to_date}`,
-        () => loadAvgSupply(data_id, from_date, to_date, `${from_date}:${to_date}`, withVc), sync);
+    { data_id: number; from_date: string; to_date: string; sync?: boolean; withVc?: boolean; season?: { code: string; year: number } }
+>("supply/fetchPeriodAvgSupply", async ({ data_id, from_date, to_date, sync, withVc = false, season }) => {
+    const { value, changed } = await cachedJson(`avg-supply-v3:${withVc ? "vc:" : ""}${season ? `season:${season.code}-${season.year}` : data_id}:${from_date}:${to_date}`,
+        () => loadAvgSupply(data_id, from_date, to_date, `${from_date}:${to_date}`, withVc, season), sync);
     return { from: from_date, to: to_date, ...value, changed };
 });
 
