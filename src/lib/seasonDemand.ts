@@ -15,6 +15,12 @@ import type { MeanDemandData, MeanForecastLine } from "@/store/features/demandTy
 
 export interface Season { code: string; name: string; year: number; from: string; to: string }
 export const seasonKey = (s: Season) => `${s.code}-${s.year}`;
+const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "1 – 31 Dec 2026" / "1 Jan – 28 Feb 2027": a season's dates. */
+export const seasonDates = (from: string, to: string) => {
+  const [fy, fm, fd] = from.split("-").map(Number), [ty, tm, td] = to.split("-").map(Number);
+  return fy === ty && fm === tm ? `${fd} – ${td} ${MON3[tm - 1]} ${ty}` : `${fd} ${MON3[fm - 1]}${fy === ty ? "" : ` ${fy}`} – ${td} ${MON3[tm - 1]} ${ty}`;
+};
 
 async function getJson<T>(path: string, q: Record<string, string>): Promise<T> {
   const res = await authFetch(`${BASE_URL}${path}?${new URLSearchParams(q).toString()}`, { headers: { accept: "application/json" } });

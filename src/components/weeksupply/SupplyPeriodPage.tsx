@@ -11,6 +11,7 @@ import { GraphTypeDropdown } from "./GraphTypeDropdown";
 import { MonthNavigator } from "./MonthNavigator";
 import { CategoryTable, PlantTable, TableCard, TechnologyTable, VcTable } from "./SupplyTables";
 import { WeekNavigator } from "./WeekNavigator";
+import { defaultSeason, seasonDates, seasonKey, useSeasons } from "@/lib/seasonDemand";
 import { GRAPH_TYPES, currentBlock, fromApiDay, getWeekRange, isGraphType, todayIso, isIsoDate, isMonthParam, isoOf, monthDays, monthParam, monthStart, parseIso, plantChartDay, vcChartDay, type SupplyGraphType } from "./weekSupplyData";
 
 export type SupplyPeriodKind = "day" | "week" | "month" | "year";
@@ -44,6 +45,14 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
   const search = useSearch({ strict: false }) as { date?: string; week?: string; month?: string; type?: string };
   const navigate = useNavigate();
   const [year, setYear] = useState(() => istNow().getFullYear());
+  // Year ahead: Year wise (the year's average, as before) or Season wise — one season of the year
+  // (plant-supply/season-supply), the current one by default. The Season filter is always shown here
+  // but applies only on Season wise, as on the Demand page.
+  const [scope, setScope] = useState<"year" | "season">("year");
+  const seasons = useSeasons(kind === "year" ? { from: `${year}-01-01`, to: `${year}-12-31` } : null);
+  const [pickedSeason, setPickedSeason] = useState<string | null>(null);
+  const shownSeason = kind === "year" ? seasons.find((s) => seasonKey(s) === pickedSeason) ?? defaultSeason(seasons) : null;
+  const season = scope === "season" ? shownSeason : null;
   // Graph Type in the URL (?type=), like the week / month grids.
   const graphTypes = typesOf(kind);
   // Week / Month / Year: the API's own period average (avg-supply; Variable Cost / Plant-wise from new-avg-supply).
@@ -52,7 +61,7 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
   const type: SupplyGraphType = isGraphType(search.type) && graphTypes.some((g) => g.id === search.type) ? search.type : "category";
   const setType = (t: string) => navigate({ to: ".", search: (p: Record<string, unknown>) => ({ ...p, type: t }), replace: true });
 
-  const { fromIso, toIso, nav } = useMemo(() => {
+  const { fromIso: periodFrom, toIso: periodTo, nav } = useMemo(() => {
     if (kind === "day") {
       const today = todayIso(), t = parseIso(today); t.setDate(t.getDate() + 1);
       const tomorrow = isoOf(t);
@@ -89,18 +98,21 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
       nav: <YearNavigator year={year} canNext={year < maxYear} onShift={(dir) => setYear((y) => Math.min(maxYear, y + dir))} />,
     };
   }, [kind, year, search.date, search.week, search.month, navigate]);
+  // Season wise: the season's own dates.
+  const fromIso = season?.from ?? periodFrom, toIso = season?.to ?? periodTo;
+  const seasonArg = season ? { code: season.code, year: season.year } : undefined;
 
   useEffect(() => {
     if (kind === "day") dispatch(fetchDayPlantSupply({ date: fromIso }));
     // Week / Month / Year: the API's own average (plant-supply/avg-supply, data_id 102120 / 102130 / 102140).
-    else if (kind === "week" || kind === "month" || kind === "year") dispatch(fetchPeriodAvgSupply({ data_id: AVG_SUPPLY_ID[kind], from_date: fromIso, to_date: toIso, withVc }));
+    else if (kind === "week" || kind === "month" || kind === "year") dispatch(fetchPeriodAvgSupply({ data_id: AVG_SUPPLY_ID[kind], from_date: fromIso, to_date: toIso, withVc, season: seasonArg }));
     else dispatch(fetchPeriodPlantSupply({ from_date: fromIso, to_date: toIso }));
-  }, [dispatch, kind, fromIso, toIso, withVc]);
+  }, [dispatch, kind, fromIso, toIso, withVc, seasonArg?.code, seasonArg?.year]); // eslint-disable-line react-hooks/exhaustive-deps
   const syncDb = useCallback(async () => {
     const args = { from_date: fromIso, to_date: toIso, sync: true };
-    const r = await (kind === "week" || kind === "month" || kind === "year" ? dispatch(fetchPeriodAvgSupply({ ...args, data_id: AVG_SUPPLY_ID[kind], withVc })) : dispatch(fetchPeriodPlantSupply(args))).unwrap();
+    const r = await (kind === "week" || kind === "month" || kind === "year" ? dispatch(fetchPeriodAvgSupply({ ...args, data_id: AVG_SUPPLY_ID[kind], withVc, season: seasonArg })) : dispatch(fetchPeriodPlantSupply(args))).unwrap();
     return r.changed;
-  }, [dispatch, kind, fromIso, toIso, withVc]);
+  }, [dispatch, kind, fromIso, toIso, withVc, seasonArg?.code, seasonArg?.year]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tables follow the picked block, which starts at the current one.
   const [block, setBlock] = useState(currentBlock);
@@ -133,7 +145,7 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
     // An average day: solid for the current and past weeks / months / years; dotted for one that
     // hasn't started yet (a forecast), like the days after today on Day ahead.
     : { isToday: false, isPast: fromIso <= today, currentBlock: block };
-  const avg = nDays ? ` · ${nDays}-day average` : "";
+  const avg = (season ? ` · ${season.name} (${seasonDates(season.from, season.to)})` : "") + (nDays ? ` · ${nDays}-day average` : "");
   const rows: Record<string, { chart: ReactNode; table: ReactNode }> = {
     category: {
       chart: <DaySupplyChartCard title={`Supply by Category${avg}`} type="category" day={catDay} names={catNames} isLoading={loading} {...common} />,
@@ -175,6 +187,21 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <GraphTypeDropdown value={type} onChange={setType} options={graphTypes} />
         <div className="flex flex-wrap items-center gap-2">
+          {kind === "year" && (
+            <>
+              <select aria-label="View" value={scope} onChange={(e) => setScope(e.target.value as "year" | "season")}
+                className="h-8 rounded-md border bg-card px-2 text-[12px] font-semibold">
+                <option value="year">Year wise</option>
+                <option value="season">Season wise</option>
+              </select>
+              <select aria-label="Season" value={shownSeason ? seasonKey(shownSeason) : ""} onChange={(e) => setPickedSeason(e.target.value)}
+                disabled={scope !== "season" || !seasons.length} title={scope === "season" ? undefined : "Choose Season wise in View to use it"}
+                className="h-8 rounded-md border bg-card px-2 text-[12px] font-semibold disabled:opacity-50">
+                {!seasons.length && <option value="">Loading…</option>}
+                {seasons.map((s) => <option key={seasonKey(s)} value={seasonKey(s)}>{`${s.name} (${seasonDates(s.from, s.to)})`}</option>)}
+              </select>
+            </>
+          )}
           {nav}
           {type !== "plants" && <BlockSelect block={block} onChange={setBlock} />}
           {kind !== "day" && <SyncDbButton onSync={syncDb} />}
