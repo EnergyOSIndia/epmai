@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Cloud, CloudSun, Moon, Sun } from "lucide-react";
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { NOW } from "@/data/engine";
 import { cityOf, todayIso, weatherSummary, type Weather, type WeatherDay, type WeatherHour } from "@/lib/dayahead";
 import { lg } from "@/theme/legendColors";
 import { InteractiveLegend, type LegendItem } from "./InteractiveLegend";
+import { WX_LEGEND, WeatherChart, highlight, useBoxHeight } from "@/components/overview/weatherHourlyChart";
 
 // Shared legend colours (Theme → Legend colours): same series, same colour on every chart.
 const C = { temp: lg("temperature"), feels: lg("feelsLike"), hum: lg("humidity"), wind: lg("wind"), gust: lg("windGust"), dew: lg("dewPoint"), actual: lg("actual") };
@@ -93,8 +94,12 @@ function WindTick({ x = 0, y = 0, index = 0, data }: { x?: number; y?: number; i
 
 /** Card B: weather for the chosen location from the weather API — summary + hourly chart.
  *  The location select is local to this card; every location comes back in one call per date. */
-export function WeatherCard({ weather, date, location, onLocation, label, emptyText = "No weather data for this date.", actual, forecast }: {
+export function WeatherCard({ weather, date, location, onLocation, label, emptyText = "No weather data for this date.", actual, forecast, classic = false, filters }: {
   weather: Weather; date: string; location: string; onLocation: (id: string) => void;
+  /** Extra controls in the header, before the location select (Year ahead / Long term: Year / Season wise). */
+  filters?: ReactNode;
+  /** The earlier Recharts chart (Details → Tune-up keeps it); default: the Overview's Highcharts chart. */
+  classic?: boolean;
   /** Optional actual demand per hour (24 values, MW; null where there is none yet), drawn as a line
    *  on its own right-hand MW axis (the Intra-day Overview). */
   actual?: (number | null)[];
@@ -112,10 +117,13 @@ export function WeatherCard({ weather, date, location, onLocation, label, emptyT
     <div className="flex h-full min-h-0 flex-col">
       <div className="mb-1 flex items-center justify-between gap-2">
         <div className="text-[13px] font-bold">{label ? label(location) : cityOf(location)} Weather</div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+        {filters}
         <select aria-label="Weather location" value={location} onChange={(e) => onLocation(e.target.value)}
           className="h-7 rounded-md border bg-card px-2 text-[12px] font-medium">
           {ids.map((id) => <option key={id} value={id}>{label ? label(id) : cityOf(id) === id ? id : `${cityOf(id)} (${id})`}</option>)}
         </select>
+        </div>
       </div>
       {weather.loading ? (
         <div className="min-h-0 flex-1 animate-pulse rounded-lg bg-muted" />
@@ -124,7 +132,7 @@ export function WeatherCard({ weather, date, location, onLocation, label, emptyT
       ) : !day ? (
         <div className="grid flex-1 place-items-center text-[12px] text-muted-foreground">{emptyText}</div>
       ) : (
-        <WeatherBody day={day} date={date} actual={actual} forecast={forecast} />
+        classic ? <WeatherBody day={day} date={date} actual={actual} forecast={forecast} /> : <WeatherHourly day={day} date={date} actual={actual} forecast={forecast} />
       )}
     </div>
   );
@@ -195,6 +203,42 @@ function WeatherBody({ day, date, actual, forecast }: { day: WeatherDay; date: s
         </ResponsiveContainer>
       </div>
       <InteractiveLegend items={[...ITEMS, ...(hasActual ? [ACTUAL_ITEM] : []), ...(hasForecast ? [FORECAST_ITEM] : [])]} hidden={hidden} onToggle={toggle} variant="line" />
+    </>
+  );
+}
+
+/** The Demand pages' weather: the same summary row, then the Overview's hourly chart (wide wind bars,
+ *  sky icons on feels-like, darker arrows, one right-hand label column) — without demand lines unless
+ *  the card is given them. */
+function WeatherHourly({ day, date, actual, forecast }: { day: WeatherDay; date: string; actual?: (number | null)[]; forecast?: (number | null)[] }) {
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const toggle = (k: string) => setHidden((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const s = useMemo(() => weatherSummary(day, date), [day, date]);
+  const Icon = s.cloud >= 70 ? Cloud : s.cloud >= 35 ? CloudSun : Sun;
+  const [ref, h] = useBoxHeight<HTMLDivElement>();
+  const chartRef = useRef<any>(null); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const onChart = useCallback((c: any) => { chartRef.current = c; }, []); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const none = useMemo(() => Array<number | null>(24).fill(null), []);
+  const act = actual ?? none, fc = forecast ?? none;
+  const legend = WX_LEGEND.filter((l) => (l.key === "Actual Demand" ? act.some((v) => v != null) : l.key === "Forecast Demand" ? fc.some((v) => v != null) : true));
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+        <div className="flex items-center gap-2">
+          <Icon className="h-7 w-7" color={s.cloud >= 70 ? "#94a3b8" : "#f59e0b"} fill={s.cloud >= 70 ? "none" : "#fbbf24"} />
+          <span className="num text-[24px] font-bold leading-none">{s.temp.toFixed(1)}°</span>
+          <span className="text-[10px] leading-tight text-muted-foreground"><b className="block font-semibold">{s.label}</b>{s.condition}</span>
+        </div>
+        <span className="h-6 w-px bg-border" />
+        <Stat label="High / Low" value={`${Math.round(s.high)}° / ${Math.round(s.low)}°`} color={C.temp} />
+        <Stat label="Humidity" value={s.humidity + "%"} color={C.hum} />
+        <Stat label="Max wind" value={String(s.maxWind)} color={C.wind} />
+        <Stat label="Peak at" value={s.peakAt} />
+      </div>
+      <div ref={ref} className="min-h-[220px] flex-1">
+        {h > 0 && <WeatherChart day={day} date={date} avg={date.startsWith("avg:")} height={h} hidden={hidden} onChart={onChart} actual={act} forecast={fc} onPick={() => {}} />}
+      </div>
+      <div className="mt-1"><InteractiveLegend items={legend} hidden={hidden} onToggle={toggle} variant="line" onHover={(k) => highlight(chartRef.current, k)} /></div>
     </>
   );
 }

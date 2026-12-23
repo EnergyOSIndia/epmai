@@ -19,6 +19,7 @@ import { WeatherCard } from "@/components/dayahead/WeatherCard";
 import { ForecastDateControl } from "@/components/dayahead/ForecastDateControl";
 import { KpiCard } from "@/components/dayahead/KpiCard";
 import { ZONES, discomName, useDivisions, type ZoneId } from "@/lib/zoneDemand";
+import { discomText, useDiscomNames, type DiscomInfo } from "@/lib/locations";
 import { MonthNavigator } from "@/components/weeksupply/MonthNavigator";
 import { WeekNavigator } from "@/components/weeksupply/WeekNavigator";
 import { getWeekRange, isoOf, monthStart, parseIso } from "@/components/weeksupply/weekSupplyData";
@@ -45,7 +46,7 @@ import {
 let H: TuneupHorizon = "day_ahead";
 /** MP's discoms (its zones) as tune up location ids, and their labels ("Central Discom (CD)"). */
 const DISCOM_ID: Record<ZoneId, number> = { east: 1003010, central: 1003011, west: 1003012 };
-const discomLabel = (z: ZoneId) => discomName(z);
+const discomLabel = (z: ZoneId, names: Record<string, DiscomInfo> | null = null) => discomText(names, z, discomName(z));
 const periodOf = (date: string): TuneupPeriod => tuneupPeriod(date, H);
 const scopeOf = (location_id: number, date: string) => ({ location_id, date: periodOf(date).from_date, horizon: H });
 type Dated<T> = Omit<T, keyof TuneupPeriod> & { date: string };
@@ -147,6 +148,7 @@ const TABS = ["Weather", "Rules", "Control"] as const;
 type Tab = (typeof TABS)[number];
 
 export function DemandTuneupPanel({ tf }: { tf: TfId }) {
+  const discomNames = useDiscomNames();
   // The Command centre horizon picks what is tuned: the day, the Mon–Sun week or the month of the
   // picked date (Day / Week / Month ahead). The API wrappers above send that period.
   const horizon = horizonOf(tf);
@@ -560,7 +562,7 @@ export function DemandTuneupPanel({ tf }: { tf: TfId }) {
           <div className="mt-1.5 flex w-full items-center gap-1">
             <select aria-label="Discom" value={discom ?? ""} onChange={(e) => e.target.value && pickLocation(e.target.value as ZoneId, null)} className={pickSelIn}>
               <option value="" disabled hidden>Select discom</option>
-              {ZONES.map((z) => <option key={z.id} value={z.id}>{discomLabel(z.id)}</option>)}
+              {ZONES.map((z) => <option key={z.id} value={z.id}>{discomLabel(z.id, discomNames)}</option>)}
             </select>
             {discom && <button type="button" aria-label="Clear discom" title="Clear discom" onClick={() => pickLocation(null, null)} className={clearBtn}><X className="h-3.5 w-3.5" /></button>}
           </div>
@@ -608,7 +610,7 @@ export function DemandTuneupPanel({ tf }: { tf: TfId }) {
       </div>
       <div className="flex min-h-[300px] min-w-0 flex-1 flex-col rounded-xl border bg-card p-3">
         <WeatherCard
-          weather={weather} date={appliedDate}
+          classic weather={weather} date={appliedDate}
           location={weather.locations.includes(weatherCity) ? weatherCity : weather.locations[0] ?? weatherCity}
           onLocation={setWeatherCity}
         />

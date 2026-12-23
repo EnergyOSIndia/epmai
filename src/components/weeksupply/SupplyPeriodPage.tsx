@@ -30,7 +30,7 @@ export function YearNavigator({ year, onShift, canNext }: { year: number; onShif
 // Graph types per period page: Category and Technology everywhere; Week / Month ahead also Variable
 // Cost and Plant-wise (plant-supply/new-avg-supply). Year and Day have no variable-cost data here.
 const typesOf = (kind: SupplyPeriodKind) =>
-  GRAPH_TYPES.filter((g) => g.id === "category" || g.id === "technology" || ((kind === "week" || kind === "month") && (g.id === "vc" || g.id === "plants")));
+  GRAPH_TYPES.filter((g) => g.id === "category" || g.id === "technology" || ((kind === "week" || kind === "month" || kind === "year") && (g.id === "vc" || g.id === "plants")));
 
 /** Supply Availability · Week / Month / Year ahead on the Planning horizon: the Day-ahead page
  *  (Supply by Category or by Technology — one at a time, picked with the Graph Type dropdown like the
@@ -46,7 +46,9 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
   const [year, setYear] = useState(() => istNow().getFullYear());
   // Graph Type in the URL (?type=), like the week / month grids.
   const graphTypes = typesOf(kind);
-  const withVc = kind === "week" || kind === "month";
+  // Week / Month / Year: the API's own period average (avg-supply; Variable Cost / Plant-wise from new-avg-supply).
+  const avgKind = kind === "week" || kind === "month" || kind === "year";
+  const withVc = avgKind;
   const type: SupplyGraphType = isGraphType(search.type) && graphTypes.some((g) => g.id === search.type) ? search.type : "category";
   const setType = (t: string) => navigate({ to: ".", search: (p: Record<string, unknown>) => ({ ...p, type: t }), replace: true });
 
@@ -80,7 +82,8 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
       const shift = (dir: -1 | 1) => navigate({ to: ".", search: (p: Record<string, unknown>) => ({ ...p, month: monthParam(new Date(first.getFullYear(), first.getMonth() + dir, 1)) }), replace: true });
       return { fromIso: isoOf(days[0]), toIso: isoOf(days[days.length - 1]), nav: <MonthNavigator first={first} canNext={first < max} onShift={shift} /> };
     }
-    const maxYear = istNow().getFullYear();
+    // Calendar years: back as far as there is data, forward to next year (its forecast supply).
+    const maxYear = istNow().getFullYear() + 1;
     return {
       fromIso: `${year}-01-01`, toIso: `${year}-12-31`,
       nav: <YearNavigator year={year} canNext={year < maxYear} onShift={(dir) => setYear((y) => Math.min(maxYear, y + dir))} />,
@@ -89,13 +92,13 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
 
   useEffect(() => {
     if (kind === "day") dispatch(fetchDayPlantSupply({ date: fromIso }));
-    // Week / Month: the API's own average (plant-supply/avg-supply); Year: the days averaged here.
-    else if (kind === "week" || kind === "month") dispatch(fetchPeriodAvgSupply({ data_id: AVG_SUPPLY_ID[kind], from_date: fromIso, to_date: toIso, withVc }));
+    // Week / Month / Year: the API's own average (plant-supply/avg-supply, data_id 102120 / 102130 / 102140).
+    else if (kind === "week" || kind === "month" || kind === "year") dispatch(fetchPeriodAvgSupply({ data_id: AVG_SUPPLY_ID[kind], from_date: fromIso, to_date: toIso, withVc }));
     else dispatch(fetchPeriodPlantSupply({ from_date: fromIso, to_date: toIso }));
   }, [dispatch, kind, fromIso, toIso, withVc]);
   const syncDb = useCallback(async () => {
     const args = { from_date: fromIso, to_date: toIso, sync: true };
-    const r = await (kind === "week" || kind === "month" ? dispatch(fetchPeriodAvgSupply({ ...args, data_id: AVG_SUPPLY_ID[kind], withVc })) : dispatch(fetchPeriodPlantSupply(args))).unwrap();
+    const r = await (kind === "week" || kind === "month" || kind === "year" ? dispatch(fetchPeriodAvgSupply({ ...args, data_id: AVG_SUPPLY_ID[kind], withVc })) : dispatch(fetchPeriodPlantSupply(args))).unwrap();
     return r.changed;
   }, [dispatch, kind, fromIso, toIso, withVc]);
 

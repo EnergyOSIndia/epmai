@@ -1,4 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import type { ChartOptions } from "@highcharts/react";
+import { Chart } from "@/components/chart/HChart";
+import { AXIS, GRID, highlight, useBoxHeight } from "@/components/overview/weatherHourlyChart";
+import { supplyTooltipHtml, type TipRow } from "@/components/weeksupply/SupplyTooltip";
 import { createPortal } from "react-dom";
 import { Menu, RotateCw } from "lucide-react";
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -100,6 +104,93 @@ function TipBody({ payload, hidden, items }: { payload: { payload: Row }[]; hidd
   );
 }
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- Highcharts callback contexts */
+
+/** The full-size chart in Highcharts, styled like the Overview / weather charts: block numbers on x,
+ *  MW on the left (fitted to the series shown), MAPE % on the right; System Forecast dashed, Actual /
+ *  UDM solid up to the current block (today) and dotted after it, Roastering as a band on top of the
+ *  actual, MAPE as light bars; the current block shaded. Legend hover highlights a series. */
+function ForecastHBody({ rows, items, hidden, lo, hi, pctMax, isToday, liveB, cut, onChart }: {
+  rows: Row[]; items: LegendItem[]; hidden: Set<string>; lo: number; hi: number; pctMax: number;
+  isToday: boolean; liveB: number; cut: number; onChart: (c: any) => void;
+}) {
+  const [ref, h] = useBoxHeight<HTMLDivElement>();
+  const options = useMemo((): ChartOptions => {
+    const has = (k: string) => items.some((it) => it.key === k);
+    const show = (k: string) => has(k) && !hidden.has(k);
+    // Today: solid up to the current block, dotted after it.
+    const split = isToday ? { zoneAxis: "x", zones: [{ value: cut + 0.5 }, { dashStyle: "ShortDot" }] } : {};
+    const col = (pick: (r: Row) => number | undefined) => rows.map((r) => pick(r) ?? null);
+    // Auto scaling, both axes on the same gridlines: the number of steps (3–6) and each axis's round
+    // step are picked for the closest fit — MW to the visible demand (from a round start just below it),
+    // MAPE % to the visible MAPE (from 0). Hiding a series re-fits.
+    const niceStep = (x: number) => { const p = 10 ** Math.floor(Math.log10(x)), m = x / p; return ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8].find((s) => m <= s + 1e-9) ?? 10) * p; };
+    const startOf = (st: number) => { const u = 10 ** Math.floor(Math.log10(st)); return Math.floor(lo / u) * u; };
+    const mapeVals = rows.flatMap((r) => [...(show("mape") && r.mape != null ? [r.mape] : []), ...(show("manualMape") && r.manualMape != null ? [r.manualMape] : [])]);
+    const mapeTop = Math.max(1, ...mapeVals);
+    let best: { score: number; n: number; mwStep: number; mwMin: number; pStep: number } | null = null;
+    for (let n = 3; n <= 6; n++) {
+      let st = niceStep(Math.max((hi - lo) / n, 1)), mn = startOf(st);
+      for (let k = 0; k < 12 && mn + n * st < hi; k++) { st = niceStep(st * 1.01); mn = startOf(st); }
+      const pSt = niceStep((mapeTop * 1.04) / n);
+      const wMw = 1 - (hi - lo) / (n * st), wP = 1 - mapeTop / (n * pSt);
+      const score = Math.max(wMw, wP) + 0.25 * (wMw + wP) + n * 0.004;
+      if (!best || score < best.score) best = { score, n, mwStep: st, mwMin: mn, pStep: pSt };
+    }
+    const { n: steps, mwStep, mwMin, pStep } = best!;
+    const tipVal: Record<string, (r: Row) => number | undefined> = {
+      actual: (r) => r.actual, udm: (r) => r.udm, forecast: (r) => r.forecast, manual: (r) => r.manual,
+      roast: (r) => r.roastV, mape: (r) => r.mape, manualMape: (r) => r.manualMape,
+    };
+    return {
+      chart: {
+        animation: false, height: h, spacing: [6, 4, 4, 2], backgroundColor: "transparent", style: { fontFamily: "inherit" }, alignTicks: false,
+        events: { render(this: any) { onChart(this); } },
+      },
+      title: { text: undefined }, credits: { enabled: false }, accessibility: { enabled: false }, legend: { enabled: false },
+      xAxis: {
+        categories: rows.map((r) => String(r.b + 1)), tickInterval: 2, tickLength: 0,
+        labels: { style: { ...AXIS, fontSize: "9.5px" }, autoRotation: [0], rotation: 0 },
+        crosshair: { color: GRID },
+        // The current block (today), moving with the clock.
+        plotBands: isToday && liveB < rows.length ? [{ from: liveB - 0.5, to: liveB + 0.5, color: "rgba(148,163,184,0.22)", zIndex: 0 }] : [],
+      },
+      yAxis: [
+        // Ticks from the axis start (not at multiples of the step), so they meet the MAPE axis's.
+        { min: mwMin, max: mwMin + steps * mwStep, tickPositions: Array.from({ length: steps + 1 }, (_, k) => mwMin + k * mwStep), startOnTick: false, endOnTick: false, title: { text: "MW", style: AXIS }, gridLineColor: GRID, gridLineDashStyle: "Dash",
+          labels: { style: AXIS, formatter(this: any) { return kfmt(this.value); } } },
+        { opposite: true, min: 0, max: steps * pStep, tickPositions: Array.from({ length: steps + 1 }, (_, k) => +(k * pStep).toFixed(2)), startOnTick: false, endOnTick: false, title: { text: "MAPE %", style: AXIS }, gridLineWidth: 0, labels: { style: AXIS } },
+      ],
+      tooltip: {
+        shared: true, useHTML: true, outside: true, hideDelay: 0, animation: false, backgroundColor: "#ffffff", borderColor: GRID, borderRadius: 6, padding: 8,
+        formatter(this: any) {
+          const r = rows[this.points?.[0]?.point.index ?? 0];
+          if (!r) return "";
+          const tip: TipRow[] = items.filter((it) => !hidden.has(it.key)).flatMap((it) => { const v = tipVal[it.key]?.(r); return v == null ? [] : [{ name: it.label, color: it.color, value: v }]; });
+          return supplyTooltipHtml(`Block ${r.b + 1} · ${r.t}–${blockTime(r.b + 1)}`, tip);
+        },
+      },
+      plotOptions: {
+        series: { animation: false, marker: { enabled: false }, states: { inactive: { enabled: false } } },
+        column: { borderWidth: 0, groupPadding: 0.05, pointPadding: 0.05 },
+      },
+      // Series names are the legend keys, so the legend's hover highlights the right one.
+      series: [
+        { type: "column", name: "mape", yAxis: 1, color: C.mape, opacity: 0.6, visible: show("mape"), data: col((r) => r.mape) },
+        { type: "area", name: "manualMape", yAxis: 1, color: C.manualMape, fillOpacity: 0.25, lineWidth: 1, visible: show("manualMape"), data: col((r) => r.manualMape) },
+        // Roastering: the amount stacked on a see-through base at the actual (listed first: stacked on top).
+        { type: "area", id: "roast", name: "roast", color: C.roast, fillOpacity: 0.3, lineWidth: 1, stacking: "normal", stack: "roast", zIndex: 2, visible: show("roast"), ...split, data: col((r) => (r.roast ? r.roast[1] - r.roast[0] : undefined)) },
+        { type: "area", linkedTo: "roast", name: "roastBase", color: C.roast, fillOpacity: 0, lineWidth: 0, stacking: "normal", stack: "roast", zIndex: 2, enableMouseTracking: false, visible: show("roast"), data: col((r) => (r.roast ? r.roast[0] : undefined)) },
+        { type: "line", name: "actual", color: C.actual, lineWidth: 2.5, zIndex: 5, visible: show("actual"), ...split, data: col((r) => r.actual) },
+        { type: "line", name: "udm", color: C.udm, lineWidth: 2, zIndex: 5, visible: show("udm"), ...split, data: col((r) => r.udm) },
+        { type: "line", name: "forecast", color: C.forecast, lineWidth: 2, dashStyle: "Dash", zIndex: 6, visible: show("forecast"), data: col((r) => r.forecast) },
+        { type: "line", name: "manual", color: C.manual, lineWidth: 2, zIndex: 6, visible: show("manual"), data: col((r) => r.manual) },
+      ] as any,
+    };
+  }, [rows, items, hidden, lo, hi, pctMax, isToday, liveB, cut, h, onChart]);
+  return <div ref={ref} className="h-full min-h-0">{h > 0 && <Chart options={options} />}</div>;
+}
+
 function download(name: string, href: string) {
   const a = document.createElement("a"); a.href = href; a.download = name; a.click();
 }
@@ -155,13 +246,16 @@ export function ForecastChart({ forecast, actuals, date, compact: compactProp = 
   }), [forecast, actuals, cut, upTo]);
 
   const items = useMemo((): LegendItem[] => [
-    ...(actuals ? [{ key: "actual", label: "Actual (MW)", color: C.actual }] : []),
-    ...(actuals?.udm ? [{ key: "udm", label: "UDM (MW)", color: C.udm }] : []),
-    { key: "forecast", label: "System Forecast (MW)", color: C.forecast },
-    ...(actuals?.manual ? [{ key: "manual", label: "Manual Forecast (MW)", color: C.manual }] : []),
-    ...(actuals ? [...(noRoast ? [] : [{ key: "roast", label: "Roastering", color: C.roast }]), { key: "mape", label: "System MAPE %", color: C.mape }] : []),
-    ...(actuals?.manualMape ? [{ key: "manualMape", label: "Manual MAPE %", color: C.manualMape }] : []),
+    ...(actuals ? [{ key: "actual", label: "Actual (MW)", color: C.actual, mark: "line" as const }] : []),
+    ...(actuals?.udm ? [{ key: "udm", label: "UDM (MW)", color: C.udm, mark: "line" as const }] : []),
+    { key: "forecast", label: "System Forecast (MW)", color: C.forecast, mark: "line" as const, dashed: true },
+    ...(actuals?.manual ? [{ key: "manual", label: "Manual Forecast (MW)", color: C.manual, mark: "line" as const }] : []),
+    ...(actuals ? [...(noRoast ? [] : [{ key: "roast", label: "Roastering", color: C.roast, mark: "area" as const }]), { key: "mape", label: "System MAPE %", color: C.mape, mark: "bar" as const }] : []),
+    ...(actuals?.manualMape ? [{ key: "manualMape", label: "Manual MAPE %", color: C.manualMape, mark: "area" as const }] : []),
   ], [actuals, noRoast]);
+  // The Highcharts chart (full size), for the legend's hover highlight.
+  const hcRef = useRef<any>(null);
+  const onChart = useCallback((c: any) => { hcRef.current = c; }, []);
 
   // Left axis hugs the visible MW series: ~97% of the lowest visible value, rescaling on toggle.
   const [lo, hi] = useMemo(() => {
@@ -192,7 +286,7 @@ export function ForecastChart({ forecast, actuals, date, compact: compactProp = 
     setMenu(false);
   };
   const exportPng = () => {
-    const svg = boxRef.current?.querySelector("svg.recharts-surface");
+    const svg = boxRef.current?.querySelector("svg.recharts-surface, svg.highcharts-root");
     setMenu(false);
     if (!svg) return;
     const { width, height } = svg.getBoundingClientRect();
@@ -230,7 +324,10 @@ export function ForecastChart({ forecast, actuals, date, compact: compactProp = 
         </div>
       </div>
       )}
-      <div ref={boxRef} className="min-h-0 flex-1">
+      <div ref={boxRef} className={compact ? "min-h-0 flex-1" : "min-h-[220px] flex-1"}>
+        {!compact ? (
+          <ForecastHBody rows={rows} items={items} hidden={hidden} lo={lo} hi={hi} pctMax={pctMax} isToday={isToday} liveB={liveB} cut={cut} onChart={onChart} />
+        ) : (
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={rows} margin={bare ? { top: 2, right: 0, bottom: 0, left: 0 } : { top: 6, right: 4, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
@@ -259,8 +356,9 @@ export function ForecastChart({ forecast, actuals, date, compact: compactProp = 
               content={<ChartTip hidden={hidden} items={items} floatIn={bare ? boxRef : undefined} />} />
           </ComposedChart>
         </ResponsiveContainer>
+        )}
       </div>
-      {!compact && <div className="pt-1"><InteractiveLegend items={items} hidden={hidden} onToggle={toggle} /></div>}
+      {!compact && <div className="pt-1"><InteractiveLegend items={items} hidden={hidden} onToggle={toggle} variant="line" onHover={(k) => highlight(hcRef.current, k)} /></div>}
     </div>
   );
 }

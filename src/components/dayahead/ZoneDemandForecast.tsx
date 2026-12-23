@@ -5,6 +5,7 @@
 //    (Week 102120, Month 102130), one call per zone; solid where there is an actual, dotted after.
 //  · KPIs, period breakdown and error bands: the three zones added together.
 //  · Weather: weather/zone for the zone picked (Central / East / West).
+import { discomCode, discomText, useDiscomNames } from "@/lib/locations";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { EmptyState } from "@/components/EmptyState";
@@ -25,12 +26,14 @@ import { ZoneDemandChart } from "./ZoneDemandChart";
 export type ZoneKind = "intraday" | "day" | "week" | "month";
 const DATA_ID: Record<ZoneKind, number> = { intraday: 102100, day: 102110, week: 102120, month: 102130 };
 const NAME: Record<ZoneKind, string> = { intraday: "Intra-day", day: "Day-Ahead", week: "Week-Ahead", month: "Month-Ahead" };
-const ZONE_NAME = Object.fromEntries(ZONES.map((z) => [z.id, `${z.name} (${z.code})`])) as Record<string, string>; // "East Discom (ED)"
+const ZONE_NAME = Object.fromEntries(ZONES.map((z) => [z.id, `${z.name} (${z.code})`])) as Record<string, string>; // fallback until the API names load
 
 const n2 = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const card = "min-h-0 rounded-xl border bg-card p-3";
 
 export function ZoneDemandForecast({ kind }: { kind: ZoneKind }) {
+  // Discom names / codes as the APIs give them ("MP Poorv Kshetra (EZ)"); the fixed ones until they load.
+  const discomNames = useDiscomNames();
   const search = useSearch({ strict: false }) as { week?: string; month?: string };
   const navigate = useNavigate();
   // Day ahead opens on tomorrow (up to today + 7); Intra-day on today (yesterday – tomorrow).
@@ -152,13 +155,13 @@ export function ZoneDemandForecast({ kind }: { kind: ZoneKind }) {
           <KpiCard title="Peak demand" strip={cv("--neg")} value={n2(k.peak) + " MW"} caption={`Block ${k.peakB + 1} · all zones`} />
           <KpiCard title="Min demand" strip={cv("--demand")} value={k.min.toFixed(2) + " MW"} caption="Lowest 15-min block" />
           <KpiCard title="Average demand" strip={cv("--c-ipp")} value={k.avg.toFixed(2) + " MW"} caption="Mean 15-min block" />
-          <KpiCard title="Temp range" strip={cv("--c-hydro")} value={wx.day ? `${Math.min(...wx.day.temps).toFixed(1)}°—${Math.max(...wx.day.temps).toFixed(1)}°C` : null} caption={`${ZONES.find((z) => z.id === zone)?.code} weather`} />
+          <KpiCard title="Temp range" strip={cv("--c-hydro")} value={wx.day ? `${Math.min(...wx.day.temps).toFixed(1)}°—${Math.max(...wx.day.temps).toFixed(1)}°C` : null} caption={`${discomCode(discomNames, zone, ZONES.find((z) => z.id === zone)?.code ?? zone)} weather`} />
         </>)}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-12">
           <div className="flex min-h-0 flex-col gap-2.5 lg:col-span-8">
             <div className={cn(card, "flex-1")}><ZoneDemandChart lines={lines} title={title} /></div>
             <div className={cn(card, "flex-1")}>
-              <WeatherCard weather={weather} date={wxDate} location={zone} onLocation={(id) => setZone(id as ZoneId)} label={(id) => ZONE_NAME[id] ?? id} emptyText="No data available" />
+              <WeatherCard weather={weather} date={wxDate} location={zone} onLocation={(id) => setZone(id as ZoneId)} label={(id) => discomText(discomNames, id, ZONE_NAME[id] ?? id)} emptyText="No data available" />
             </div>
           </div>
           <div className={cn(card, "flex flex-col gap-3 lg:col-span-4")}>

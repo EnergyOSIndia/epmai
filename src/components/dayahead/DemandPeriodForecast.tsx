@@ -27,6 +27,15 @@ import { PeriodBreakdown } from "./PeriodBreakdown";
 import { RegionFilters } from "./RegionFilters";
 import { WeatherCard } from "./WeatherCard";
 import { ZONES, discomName, useDivisions, useZoneLine, useZoneWeather, type ZoneId } from "@/lib/zoneDemand";
+import { defaultSeason, seasonKey, useSeasonForecast, useSeasonWeather, useSeasons } from "@/lib/seasonDemand";
+import { discomCode, discomText, useDiscomNames } from "@/lib/locations";
+
+const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "1 – 31 Dec 2026" / "1 Jan – 28 Feb 2027": a season's dates. */
+const seasonDates = (from: string, to: string) => {
+  const [fy, fm, fd] = from.split("-").map(Number), [ty, tm, td] = to.split("-").map(Number);
+  return fy === ty && fm === tm ? `${fd} – ${td} ${MON3[tm - 1]} ${ty}` : `${fd} ${MON3[fm - 1]}${fy === ty ? "" : ` ${fy}`} – ${td} ${MON3[tm - 1]} ${ty}`;
+};
 
 const n2 = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const card = "min-h-0 rounded-xl border bg-card p-3";
@@ -63,6 +72,20 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
   });
   const [year, setYear] = useState(() => istNow().getFullYear());
   const [location, setLocation] = useState("BH_AL");
+  // Year ahead / Long term: Year wise (the year / long-term average, as before) or Season wise — one
+  // season of the year (Year ahead: G1 … G9 of the shown year; Long term: its first Nov – Oct year),
+  // the current one by default. Season wise drives the whole page: forecast, KPIs, error analysis,
+  // period breakdown and the season's average weather (Madhya Pradesh only: the season APIs have no
+  // discom / division).
+  const scopeOn = kind === "year" || kind === "longterm";
+  const [scope, setScope] = useState<"year" | "season">("year");
+  const seasonMode = scopeOn && scope === "season";
+  // The Season filter is always shown on these two horizons, but it applies only on Season wise.
+  const seasonRange = !scopeOn ? null : kind === "year" ? { from: `${year}-01-01`, to: `${year}-12-31` } : { from: LT_FROM, to: "2027-10-31" };
+  const seasons = useSeasons(seasonRange);
+  const [pickedSeason, setPickedSeason] = useState<string | null>(null);
+  const shownSeason = scopeOn ? seasons.find((s) => seasonKey(s) === pickedSeason) ?? defaultSeason(seasons) : null;
+  const season = seasonMode ? shownSeason : null;
   // Region (Intra-day / Day / Week / Month ahead): Madhya Pradesh (the state, as before) or one zone.
   // Always opens on Madhya Pradesh.
   // Year ahead / Long term too: the discom and division APIs take data_id 102140 / 102150.
@@ -70,7 +93,7 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
   const [region, setRegion] = useState<"mp" | ZoneId>("mp");
   // Refresh button on the chart: re-asks the APIs (e.g. after a Manual saved on Tune up).
   const [refreshN, setRefreshN] = useState(0);
-  const zone: ZoneId | null = regionOn && region !== "mp" ? region : null;
+  const zone: ZoneId | null = regionOn && region !== "mp" && !seasonMode ? region : null;
   // Day ahead goes one level further: State → Zone → Division (a zone's CZ01 / CZ02 / CZ03 …,
   // division-demand/*). The division resets whenever the zone changes.
   // Every horizon with the region pickers gets the full Country → State → Discom → Division set.
@@ -149,14 +172,15 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
   // A Refresh keeps the current data on screen (the chart's refresh icon spins) instead of the full-page loader:
   // data for these same dates counts as ready even while the new request is running.
   const stateReady = mean?.dataId === dataId && mean.from === fromIso && mean.to === toIso;
-  const data = stateReady ? mean : null;
+  const sf = useSeasonForecast(season, refreshN);
+  const data = seasonMode ? sf.data : stateReady ? mean : null;
   // A zone: zone-demand/data (Intra-day, Day ahead) or zone-demand/average (Week, Month) instead.
   // A discom / division: every line from its own API (zone-demand/* or division-demand/*) —
   // System and Actual / UDM / MAPE with forecasted_by=System, the saved Manual with forecasted_by=Manual.
   const zl = useZoneLine(zone, dataId, fromIso, toIso, divisionId, "System", refreshN);
   const zm = useZoneLine(zone, dataId, fromIso, toIso, divisionId, "Manual", refreshN);
-  const ready = zone ? !zl.loading && !zm.loading : stateReady;
-  const loadError = zone ? zl.error : meanError;
+  const ready = seasonMode ? !!season && !sf.loading : zone ? !zl.loading && !zm.loading : stateReady;
+  const loadError = seasonMode ? sf.error : zone ? zl.error : meanError;
 
   // The API's lines: System is the forecast; Manual joins it on the chart once actuals exist.
   // A zone / division has no Roastering.
@@ -178,8 +202,10 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
   }, [forecast, upTo]);
   // Error bands: share of blocks in each MAPE band, from the API's per-block MAPE.
   const cut = (a: number[]) => (upTo == null ? a : a.slice(0, upTo + 1));
-  const systemBands = useMemo(() => (base?.mape ? errorBuckets(cut(base.mape), 1) : null), [base, upTo]); // eslint-disable-line react-hooks/exhaustive-deps
-  const manualBands = useMemo(() => (sys && man?.mape ? errorBuckets(cut(man.mape), 0.5) : null), [sys, man, upTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The API's own mape_error_ranges when it sends them (the whole period); else counted here from the
+  // per-block MAPE (Real-time, up to the current block, always counts here).
+  const systemBands = useMemo(() => (upTo == null && base?.errorRanges ? base.errorRanges : base?.mape ? errorBuckets(cut(base.mape), 1) : null), [base, upTo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const manualBands = useMemo(() => (sys && upTo == null && man?.errorRanges ? man.errorRanges : sys && man?.mape ? errorBuckets(cut(man.mape), 0.5) : null), [sys, man, upTo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Weather: today when it falls in the shown period, else the period's first day.
   const today = todayIso();
@@ -197,10 +223,13 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
   const zoneWeather = useMemo(() => ({
     locations: wxZone ? [wxZone] : [], days: wxZone && zwx.day ? { [wxZone]: zwx.day } : {}, loading: zwx.loading, error: null,
   }), [wxZone, zwx.day, zwx.loading]);
-  const weather = wxZone ? zoneWeather : periodWx ? avgWeather : dayWeather;
+  const seasonWeather = useSeasonWeather(season);
+  const weather = seasonMode ? seasonWeather : wxZone ? zoneWeather : periodWx ? avgWeather : dayWeather;
   const wxDay = wxZone ? zwx.day : weather.days[location];
   // MP's three zones are its three discoms (Poorv / Madhya / Paschim Kshetra): "East Discom (ED)".
-  const discomOf = (z: (typeof ZONES)[number]) => discomName(z.id);
+  // Discom names as the APIs give them ("MP Poorv Kshetra (EZ)"); the fixed ones until they load.
+  const discomNames = useDiscomNames();
+  const discomOf = (z: (typeof ZONES)[number]) => discomText(discomNames, z.id, discomName(z.id));
   const zoneName = (id: string) => { const z = ZONES.find((x) => x.id === id); return z ? discomOf(z) : id; };
   // The weather card's name: the division's when one is picked ("East Discom (ED) · ED02").
   const wxName = (id: string) => zoneName(id) + (divisionCode ? ` · ${divisionCode}` : "");
@@ -209,11 +238,32 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
   // (India) → State (Madhya Pradesh) → Zone → Division — each listing the level under the one above.
   // The other horizons: one Region card (Madhya Pradesh or a zone).
   const regionCard = !regionOn ? null : (
-    <RegionFilters region={region} onRegion={pickRegion} division={divisionId} onDivision={setDivision} divisions={divisions} />
+    <RegionFilters region={seasonMode ? "mp" : region} onRegion={pickRegion} division={seasonMode ? null : divisionId} onDivision={setDivision} divisions={divisions}
+      locked={seasonMode ? "Season wise is for Madhya Pradesh only" : undefined} />
+  );
+  // Year ahead / Long term: View (Year wise / Season wise) and, season wise, the Season.
+  const fsel = "mt-1.5 h-7 w-full min-w-0 rounded-md border bg-card px-1.5 text-[12px] font-semibold";
+  const scopeCards = !scopeOn ? null : (
+    <>
+      <KpiCard title="View" className="bg-muted/60">
+        <select aria-label="View" value={scope} className={fsel}
+          onChange={(e) => { const v = e.target.value as "year" | "season"; setScope(v); if (v === "season") { setRegion("mp"); setDivision(null); } }}>
+          <option value="year">Year wise</option>
+          <option value="season">Season wise</option>
+        </select>
+      </KpiCard>
+      <KpiCard title="Season" className="bg-muted/60">
+          <select aria-label="Season" value={shownSeason ? seasonKey(shownSeason) : ""} onChange={(e) => setPickedSeason(e.target.value)}
+            className={cn(fsel, "disabled:opacity-50")} disabled={!seasonMode || !seasons.length} title={seasonMode ? undefined : "Choose Season wise in View to use it"}>
+            {!seasons.length && <option value="">Loading…</option>}
+            {seasons.map((s) => <option key={seasonKey(s)} value={seasonKey(s)}>{`${s.name} (${seasonDates(s.from, s.to)})`}</option>)}
+          </select>
+      </KpiCard>
+    </>
   );
   // 5 KPIs + the pickers + the date control in one row.
   // Day ahead shows no KPI cards: only Country, State, Zone, Division and the date.
-  const kpiGrid = cn("grid shrink-0 grid-cols-2 gap-2.5 md:grid-cols-3", !regionOn ? "xl:grid-cols-6" : divisionOn ? "md:grid-cols-5" : "xl:grid-cols-7");
+  const kpiGrid = cn("grid shrink-0 grid-cols-2 gap-2.5 md:grid-cols-3", !regionOn ? "xl:grid-cols-6" : !divisionOn ? "xl:grid-cols-7" : scopeOn ? "md:grid-cols-7" : "md:grid-cols-5");
 
   // Fill the viewport below the page's own top edge, so nothing scrolls.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -230,7 +280,8 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
     ? `96-Block ${name} Forecast` + (kind === "realtime" ? ` · till ${blockTime(nowB)}` : "")
     : kind === "longterm" ? "96-Block Long-Term Forecast" + (!zone && data?.period ? ` · ${data.period}` : "")
     : `96-Block ${name}-Ahead Forecast` + (!zone && kind !== "day" && data?.period ? ` · ${data.period}` : "");
-  const shownTitle = zone ? `${title} · ${zoneName(zone)}${divisionCode ? ` · ${divisionCode}` : ""}` : title;
+  const shownTitle = seasonMode && season ? `96-Block Season Forecast · ${season.name} (${seasonDates(season.from, season.to)})`
+    : zone ? `${title} · ${zoneName(zone)}${divisionCode ? ` · ${divisionCode}` : ""}` : title;
   const mapeNote = base?.periodMape != null ? ` · MAPE ${base.periodMape.toFixed(2)}%` : "";
 
   let body: ReactNode;
@@ -241,6 +292,7 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
         <div className={kpiGrid}>
           {!divisionOn && Array.from({ length: 5 }, (_, i) => <div key={i} className={cn(blk, "h-[74px]")} />)}
           {regionCard}
+          {scopeCards}
           {control}
         </div>
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-12">
@@ -255,9 +307,10 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
         <div className={kpiGrid}>
           {!divisionOn && ["Total energy", "Peak demand", "Min demand", "Average demand", "Temp range"].map((t) => <KpiCard key={t} title={t} value={null} />)}
           {regionCard}
+          {scopeCards}
           {control}
         </div>
-        <EmptyState card>{loadError ?? `No ${zone ? (divisionCode ?? zoneName(zone)) + " " : ""}${dayLike ? "day-ahead" : kind === "longterm" ? "long-term" : name.toLowerCase() + "-ahead"} forecast is saved for this ${dayLike ? "date" : kind === "longterm" ? "period" : kind}.`}</EmptyState>
+        <EmptyState card>{loadError ?? (seasonMode ? `No season forecast is saved for ${season?.name ?? "this season"}.` : null) ?? `No ${zone ? (divisionCode ?? zoneName(zone)) + " " : ""}${dayLike ? "day-ahead" : kind === "longterm" ? "long-term" : name.toLowerCase() + "-ahead"} forecast is saved for this ${dayLike ? "date" : kind === "longterm" ? "period" : kind}.`}</EmptyState>
       </>
     );
   } else {
@@ -269,9 +322,10 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
           <KpiCard title="Peak demand" strip={cv("--neg")} value={n2(k.peak) + " MW"} caption={`Block ${k.peakB + 1} • ${blockTime(k.peakB)}`} />
           <KpiCard title="Min demand" strip={cv("--demand")} value={k.min.toFixed(2) + " MW"} caption="Lowest 15-min block" />
           <KpiCard title="Average demand" strip={cv("--c-ipp")} value={k.avg.toFixed(2) + " MW"} caption="Mean 15-min block" />
-          <KpiCard title="Temp range" strip={cv("--c-hydro")} value={wxDay ? `${Math.min(...wxDay.temps).toFixed(1)}°—${Math.max(...wxDay.temps).toFixed(1)}°C` : null} caption={zone ? `${ZONES.find((z) => z.id === zone)?.code} weather` : "weather forecast"} />
+          <KpiCard title="Temp range" strip={cv("--c-hydro")} value={wxDay ? `${Math.min(...wxDay.temps).toFixed(1)}°—${Math.max(...wxDay.temps).toFixed(1)}°C` : null} caption={zone ? `${discomCode(discomNames, zone, ZONES.find((z) => z.id === zone)?.code ?? zone)} weather` : "weather forecast"} />
           </>)}
           {regionCard}
+          {scopeCards}
           {control}
         </div>
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-2.5 lg:grid-cols-12">
@@ -286,7 +340,8 @@ export function DemandPeriodForecast({ kind }: { kind: PeriodKind }) {
                 // A zone: its own weather (weather/zone), no city list.
                 <WeatherCard weather={weather} date={dayLike ? wxDate : `avg:${fromIso}`} location={wxZone} onLocation={() => {}} label={wxName} emptyText="No data available" />
               ) : (
-                <WeatherCard weather={weather} date={periodWx ? `avg:${fromIso}` : wxDate} location={location} onLocation={setLocation} />
+                <WeatherCard weather={weather} date={seasonMode ? `avg:${season?.from ?? fromIso}` : periodWx ? `avg:${fromIso}` : wxDate} location={location} onLocation={setLocation}
+                  emptyText={seasonMode ? "No weather for this season yet." : undefined} />
               )}
             </div>
           </div>
