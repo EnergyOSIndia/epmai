@@ -7,6 +7,7 @@ import { YearNavigator } from "@/components/weeksupply/SupplyPeriodPage";
 import { WeekNavigator } from "@/components/weeksupply/WeekNavigator";
 import { getWeekRange, isIsoDate, isMonthParam, isoOf, monthDays, monthParam, monthStart, parseIso } from "@/components/weeksupply/weekSupplyData";
 import { AlertTriangle } from "lucide-react";
+import { defaultSeason, seasonDates, seasonKey, useSeasons } from "@/lib/seasonDemand";
 import { MarketTable, panelWidth } from "./DetailTablePanel";
 import { ExchangeToggles } from "./ExchangeToggles";
 import { HeaderControls } from "./HeaderControls";
@@ -32,6 +33,14 @@ export function MarketDetailPage({ kind = "day" }: { kind?: "day" | "week" | "mo
   const search = useSearch({ strict: false }) as { week?: string; month?: string };
   const navigate = useNavigate();
   const [year, setYear] = useState(() => istNow().getFullYear());
+  // Year ahead: Year wise (the year's average day, as before) or Season wise — one season of the
+  // year from market-graph/season, the current one by default. The Season filter is always shown
+  // but applies only on Season wise, as on the Demand and Supply pages.
+  const [scope, setScope] = useState<"year" | "season">("year");
+  const seasons = useSeasons(kind === "year" ? { from: `${year}-01-01`, to: `${year}-12-31` } : null);
+  const [pickedSeason, setPickedSeason] = useState<string | null>(null);
+  const shownSeason = kind === "year" ? seasons.find((s) => seasonKey(s) === pickedSeason) ?? defaultSeason(seasons) : null;
+  const season = scope === "season" ? shownSeason : null;
 
   // Week / Month / Year: the shown period (week / month in the URL like the other pages, forward up
   // to the next one; calendar years up to the current one) and its navigator.
@@ -56,19 +65,43 @@ export function MarketDetailPage({ kind = "day" }: { kind?: "day" | "week" | "mo
     }
     if (kind === "year") {
       const maxYear = istNow().getFullYear();
-      return { from: `${year}-01-01`, to: `${year}-12-31`, nav: <YearNavigator year={year} canNext={year < maxYear} onShift={(dir) => setYear((y) => Math.min(maxYear, y + dir))} /> };
+      const filters = (
+        <>
+          <select aria-label="View" value={scope} onChange={(e) => setScope(e.target.value as "year" | "season")}
+            className="h-8 rounded-md border border-border bg-card px-2 text-[12px] font-semibold text-foreground">
+            <option value="year">Year wise</option>
+            <option value="season">Season wise</option>
+          </select>
+          <select aria-label="Season" value={shownSeason ? seasonKey(shownSeason) : ""} onChange={(e) => setPickedSeason(e.target.value)}
+            disabled={scope !== "season" || !seasons.length} title={scope === "season" ? undefined : "Choose Season wise in View to use it"}
+            className="h-8 rounded-md border border-border bg-card px-2 text-[12px] font-semibold text-foreground disabled:opacity-50">
+            {!seasons.length && <option value="">Loading…</option>}
+            {seasons.map((s) => <option key={seasonKey(s)} value={seasonKey(s)}>{`${s.name} (${seasonDates(s.from, s.to)})`}</option>)}
+          </select>
+        </>
+      );
+      const nav = <YearNavigator year={year} canNext={year < maxYear} onShift={(dir) => setYear((y) => Math.min(maxYear, y + dir))} />;
+      return season
+        ? { from: season.from, to: season.to, nav: <>{filters}{nav}</> }
+        : { from: `${year}-01-01`, to: `${year}-12-31`, nav: <>{filters}{nav}</> };
     }
     return null;
-  }, [kind, year, search.week, search.month, navigate]);
+  }, [kind, year, search.week, search.month, navigate, scope, season, shownSeason, seasons]);
+  const seasonArg = season ? { code: season.code, year: season.year } : undefined;
 
-  // Week / Month: the API's own average (market-graph/average); Year: market-graph averaged here.
-  const periodThunk = kind === "week" || kind === "month" ? fetchMarketAverage : fetchMarketPeriod;
-  useEffect(() => { if (period) dispatch(periodThunk({ from_date: period.from, to_date: period.to })); }, [dispatch, period?.from, period?.to, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Week / Month: the API's own average (market-graph/average); a season: market-graph/season;
+  // Year: market-graph averaged here.
+  const load = useCallback((from_date: string, to_date: string, sync?: boolean) =>
+    kind === "week" || kind === "month" || seasonArg
+      ? dispatch(fetchMarketAverage({ from_date, to_date, sync, season: seasonArg }))
+      : dispatch(fetchMarketPeriod({ from_date, to_date, sync })),
+  [dispatch, kind, seasonArg?.code, seasonArg?.year]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (period) load(period.from, period.to); }, [load, period?.from, period?.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const syncPeriod = useCallback(async () => {
     if (!period) return false;
-    const r = await dispatch(periodThunk({ from_date: period.from, to_date: period.to, sync: true })).unwrap();
+    const r = await load(period.from, period.to, true).unwrap();
     return r.changed;
-  }, [dispatch, period, periodThunk]);
+  }, [load, period]);
   const periodReady = !!period && market.period?.from === period.from && market.period?.to === period.to;
 
   // The shown data: the date's (Day ahead) or the period's average day.
@@ -144,7 +177,8 @@ export function MarketDetailPage({ kind = "day" }: { kind?: "day" | "week" | "mo
           nav={period?.nav}
           extra={period ? (
             <>
-              {nDays > 0 && <span className="whitespace-nowrap text-[11px] font-medium text-muted-foreground">{nDays}-day average</span>}
+              {nDays > 0 && <span className="whitespace-nowrap text-[11px] font-medium text-muted-foreground">{season ? `${season.name} · ` : ""}{nDays}-day average</span>}
+              {season && !loading && nDays === 0 && <span className="whitespace-nowrap text-[11px] font-medium text-muted-foreground">No market data for {season.name} yet</span>}
               <SyncDbButton onSync={syncPeriod} />
             </>
           ) : undefined}
