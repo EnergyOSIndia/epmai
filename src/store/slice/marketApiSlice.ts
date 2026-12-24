@@ -163,12 +163,16 @@ type AverageApiResponse = Partial<Record<"iex_avg" | "pxil_avg" | "hpx_avg", { M
 
 export const fetchMarketAverage = createAsyncThunk<
     { from: string; to: string; days: number; detail: MarketDetailData; changed: boolean },
-    MarketQueryParams
->("market/fetchMarketAverage", async ({ from_date, to_date, sync }) => {
-    const { value, changed } = await cachedJson(`market-graph-average:${from_date}:${to_date}`, async () => {
+    MarketQueryParams & { season?: { code: string; year: number } }
+>("market/fetchMarketAverage", async ({ from_date, to_date, sync, season }) => {
+    // A season (Year ahead · Season wise): market-graph/season?period_code&year — same answer shape.
+    const key = season ? `market-graph-season:${season.code}-${season.year}` : `market-graph-average:${from_date}:${to_date}`;
+    const { value, changed } = await cachedJson(key, async () => {
         const parts = await Promise.all(MARKETS.map(async (market) => {
-            const query = new URLSearchParams({ from_date, to_date, market });
-            const res = await authFetch(`${BASE_URL}market-graph/average?${query.toString()}`, { headers: { accept: "*/*" } });
+            const query = season
+                ? new URLSearchParams({ period_code: season.code, year: String(season.year), market })
+                : new URLSearchParams({ from_date, to_date, market });
+            const res = await authFetch(`${BASE_URL}market-graph/${season ? "season" : "average"}?${query.toString()}`, { headers: { accept: "*/*" } });
             if (!res.ok) throw new Error(`${res.status} ${res.statusText}`.trim());
             return { market, json: (await res.json()) as AverageApiResponse };
         }));

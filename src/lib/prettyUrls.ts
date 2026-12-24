@@ -13,7 +13,7 @@ import { SUBS } from "@/data/insights";
  *     (cell pages live under the header's Details menu; old /command-centre/demand/week-ahead/…
  *     links still open)
  *   /planning/week-ahead/supply-availability          ← /horizon?h=wk&mod=supply
- *   /planning/week-ahead/all-modules                  ← /horizon?h=wk&mod=overview
+ *   /planning/week-ahead/overview                     ← /horizon?h=wk&mod=overview  (old …/all-modules still opens)
  *   /modules/demand/month-ahead                       ← /modules/demand?m=mo
  *   /modules/demand/month-ahead/all-horizons          ← /modules/demand/row?m=mo
  *   /snapshot/day-ahead                               ← /snapshot?h=da
@@ -29,7 +29,7 @@ const kebab = (s: string) => s.toLowerCase().replace(/&/g, " ").replace(/[^a-z0-
 const TF_TO = new Map<TfId, string>(TFS.map((t) => [t.id, kebab(t.name)]));
 const TF_FROM = new Map<string, TfId>([...TF_TO].map(([id, slug]) => [slug, id]));
 
-// Modules: supply ↔ supply-availability … ("overview" is the Planning horizon's all-modules view).
+// Modules: supply ↔ supply-availability … ("overview" is the Planning horizon's Overview tab).
 const MOD_TO = new Map<ModId, string>(MODS.map((m) => [m.id, kebab(m.name)]));
 const MOD_FROM = new Map<string, ModId>([...MOD_TO].map(([id, slug]) => [slug, id]));
 
@@ -54,7 +54,8 @@ for (const m of MODS) {
   TAB_TO.set(m.id, to); TAB_FROM.set(m.id, from);
 }
 
-const ALL = "all-modules"; // the Planning horizon's all-modules view (internal mod=overview)
+const ALL = "overview"; // the Planning horizon's Overview tab (internal mod=overview)
+const OLD_ALL = "all-modules"; // its old name: old links still open it
 const HORIZON = "horizon"; // browser name of the planning horizon left in the query (internal `h`)
 const VIEW = "view"; // browser name of the internal `type` (graph type) param
 
@@ -154,7 +155,7 @@ function toInternal(url: URL): URL | undefined {
     // Either segment may be left out: /planning, /planning/day-ahead, /planning/day-ahead/demand.
     for (const s of seg.slice(1)) {
       if (TF_FROM.has(s)) set("h", TF_FROM.get(s));
-      else if (s === ALL) q.set("mod", "overview");
+      else if (s === ALL || s === OLD_ALL) q.set("mod", "overview");
       else if (MOD_FROM.has(s)) set("mod", MOD_FROM.get(s));
     }
     return withPath(url, "/horizon", q);
@@ -224,7 +225,7 @@ export function pageTrail(pathname: string, search: Record<string, unknown>, fal
   }
   if (p === "/horizon") {
     const mod = str("mod") ?? fallback.mod ?? "overview";
-    return list("Planning horizon", tf(str("h") ?? fallback.tf), mod === "overview" ? "All modules" : MOD_NAME.get(mod));
+    return list("Planning horizon", tf(str("h") ?? fallback.tf), mod === "overview" ? "Overview" : MOD_NAME.get(mod));
   }
   if (seg[0] === "modules") {
     if (!seg[1]) return list("Modules", tf(str("m")));

@@ -80,8 +80,10 @@ export function ExchangeChart({ exchange, data, pointWidth, currentBlock, height
       },
       xAxis: {
         min: 0.5, max: BLOCKS + 0.5, tickPositions: TICKS, startOnTick: false, endOnTick: false,
-        // Every tick labelled (no auto step / rotation, which could leave just "1 5 9" after a resize).
-        labels: { style: AXIS, step: 1, autoRotation: [] }, lineColor: "hsl(var(--border))", tickLength: 0,
+        // Highcharts' own label step: every tick (1, 5, 9 … 93) when they fit, every 2nd / 4th when the
+        // chart is narrow (table open). No ellipsis, which used to cut "13", "17" … and leave "1 5 9".
+        labels: { style: { ...AXIS, textOverflow: "none", whiteSpace: "nowrap" }, autoRotation: [] },
+        lineColor: "hsl(var(--border))", tickLength: 0,
         plotBands: currentBlock ? [{ from: currentBlock - 0.5, to: currentBlock + 0.5, color: "hsl(var(--accent) / 0.7)", zIndex: 0 }] : [],
       },
       yAxis: [
