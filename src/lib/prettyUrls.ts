@@ -17,6 +17,7 @@ import { SUBS } from "@/data/insights";
  *   /modules/demand/month-ahead                       ← /modules/demand?m=mo
  *   /modules/demand/month-ahead/all-horizons          ← /modules/demand/row?m=mo
  *   /snapshot/day-ahead                               ← /snapshot?h=da
+ *   /analytics/demand/long-term                       ← /analytics/demand?m=lt
  *
  * Filters stay as query params (`?week=2026-11-09&view=technology`; `view` is the internal `type`).
  * The router's rewrite (`input`: browser → internal, `output`: internal → browser) does the
@@ -110,6 +111,9 @@ function toBrowser(url: URL): URL | undefined {
 
   if (p === "/snapshot") return withPath(url, "/" + ["snapshot", tf("h")].filter(Boolean).join("/"), carrySearch(q, ["h", "m", "t"], true));
 
+  // Demand Analytics: the horizon (?m, Long term when none) moves into the path.
+  if (p === "/analytics/demand") return withPath(url, "/" + ["analytics", "demand", tf("m") ?? TF_TO.get("lt")].join("/"), carrySearch(q, ["h", "m", "t"], true));
+
   if (seg[0] === "modules") {
     if (seg.length === 1) return withPath(url, "/" + ["modules", tf("m")].filter(Boolean).join("/"), carrySearch(q, ["m", "t"], true));
     const modSlug = MOD_TO.get(seg[1] as ModId);
@@ -159,6 +163,11 @@ function toInternal(url: URL): URL | undefined {
       else if (MOD_FROM.has(s)) set("mod", MOD_FROM.get(s));
     }
     return withPath(url, "/horizon", q);
+  }
+
+  if (seg[0] === "analytics" && seg[1] === "demand") {
+    set("m", TF_FROM.get(seg[2] ?? ""));
+    return withPath(url, "/analytics/demand", q);
   }
 
   if (seg[0] === "snapshot") {
@@ -232,5 +241,6 @@ export function pageTrail(pathname: string, search: Record<string, unknown>, fal
     return list("Modules", MOD_NAME.get(seg[1]), tf(str("m") ?? fallback.tf), seg[2] === "row" ? "All horizons" : undefined);
   }
   if (p === "/snapshot") return list("Snapshot", tf(str("h") ?? fallback.tf));
+  if (p === "/analytics/demand") return list("Home", "Demand", "Analytics", tf(str("m")) ?? tf("lt"));
   return [PAGE_NAME[p] ?? seg.map((x) => x.replace(/-/g, " ")).join(" › ")];
 }

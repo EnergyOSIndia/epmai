@@ -89,7 +89,7 @@ function DemandMonthAheadCalendar() {
       ref={rootRef}
       className="flex min-h-[520px] flex-col rounded-[10px] border bg-card p-3"
       // Negative bottom margin cancels the page's bottom padding so nothing scrolls.
-      style={{ height: `calc(100vh - ${top}px - 16px)`, marginBottom: -64 }}
+      style={{ height: `calc(100vh - ${top}px - 16px)` }}
     >
       <div className="mb-2 flex shrink-0 items-center justify-end gap-2">
         <MonthNavigator

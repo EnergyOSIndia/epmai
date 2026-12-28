@@ -206,15 +206,21 @@ function ModuleRows({ mod, name, sub, subN, open, view, tf, dim, chartH, onToggl
       {/* summary row — always shows the headline chart for every horizon */}
       <tr className="align-top">
         <th scope="row" className="sticky left-0 z-10 border-t border-border/70 bg-card py-1 pr-3 text-left align-top">
-          <button onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-1.5 rounded text-left hover:text-primary">
-            <span className={cn("mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md transition-colors", open ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
+          {/* Only the chevron opens / closes the detail rows; Demand's name opens Demand Analytics. */}
+          <div className="flex w-full items-start gap-1.5 text-left">
+            <button type="button" onClick={onToggle} aria-expanded={open} aria-label={(open ? "Hide " : "Show ") + name + " details"}
+              className={cn("mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md transition-colors hover:opacity-80", open ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
               {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-            </span>
+            </button>
             <span className="min-w-0">
-              <span className="block truncate font-semibold leading-snug">{name}</span>
+              {mod === "demand" ? (
+                <Link to="/analytics/demand" search={{ m: "lt" }} title="Open Demand Analytics" className="block truncate font-semibold leading-snug hover:text-primary hover:underline">{name}</Link>
+              ) : (
+                <span className="block truncate font-semibold leading-snug">{name}</span>
+              )}
               <span className="block truncate text-[11px] font-normal leading-snug text-muted-foreground">{sub}</span>
             </span>
-          </button>
+          </div>
           <div className="mt-1 flex flex-nowrap items-center gap-1">
             <button onClick={onToggle} title={(open ? "Hide" : "Show") + " details · " + subN + " rows"}
               className="inline-flex shrink-0 items-center gap-1 rounded border bg-card px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground">

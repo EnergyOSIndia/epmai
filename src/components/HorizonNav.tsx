@@ -27,8 +27,8 @@ export function HorizonNav() {
       <NavigationMenuList>
         <NavigationMenuItem>
           <NavigationMenuTrigger
-            className={cn("h-auto gap-1 bg-transparent px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground",
-              onHorizon && "bg-accent text-foreground")}
+            className={cn("h-auto gap-1 rounded-lg bg-transparent px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground hover:bg-accent hover:text-foreground focus:bg-accent focus:text-foreground",
+              onHorizon && "bg-primary/10 text-primary font-semibold")}
           >
             <CalendarClock className="h-3.5 w-3.5" />
             {onHorizon ? TFS.find((t) => t.id === tf)?.name : "Planning horizon"}

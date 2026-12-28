@@ -118,8 +118,8 @@ export function MarketOverviewChart({ tf }: { tf: MiTf }) {
   return (
     <div
       ref={rootRef}
-      className="-mx-2 -mt-4 flex min-h-[420px] flex-col gap-2 lg:-mx-6"
-      style={{ height: `calc(100vh - ${top}px - 8px)`, marginBottom: -72 }}
+      className="flex min-h-[420px] flex-col gap-2"
+      style={{ height: `calc(100vh - ${top}px - 8px)` }}
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-4">

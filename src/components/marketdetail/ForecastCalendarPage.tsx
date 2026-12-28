@@ -164,8 +164,8 @@ export function ForecastCalendarPage({ kind }: { kind: "week" | "month" }) {
       ref={rootRef}
       // Full window: negative margins take back most of the page padding (as the Intra-day / Day-ahead
       // forecast); the bottom one cancels the page's bottom padding so nothing scrolls.
-      className="-mx-2 -mt-4 flex min-h-[520px] flex-col rounded-[10px] border bg-card p-2 lg:-mx-6"
-      style={{ height: `calc(100vh - ${top}px - 8px)`, marginBottom: -72 }}
+      className="flex min-h-[520px] flex-col rounded-[10px] border bg-card p-2"
+      style={{ height: `calc(100vh - ${top}px - 8px)` }}
     >
       <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-4">

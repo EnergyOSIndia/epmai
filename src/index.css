@@ -36,12 +36,13 @@
   .scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 }
 
-/* Horizon ruler — the one bold element: a time axis you click */
+/* Tab strips (Module, Planning horizon, Details view, Analytics horizon): one card holding rounded
+   tabs, like the page's cards; the picked tab is filled with the primary colour. */
 .ruler-seg { position: relative; }
-.ruler-seg::after {
-  content: ""; position: absolute; left: 0; bottom: -7px; width: 1px; height: 6px; background: hsl(var(--muted-foreground) / .5);
+.ruler-seg[data-on="true"], .ruler-seg[data-on="true"]:hover {
+  background: hsl(var(--primary)); color: hsl(var(--primary-foreground));
+  box-shadow: 0 1px 2px hsl(var(--primary) / .35);
 }
-.ruler-seg[data-on="true"] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 
 /* recharts */
 .recharts-wrapper:focus, .recharts-surface:focus { outline: none; }
@@ -49,3 +50,15 @@
 .recharts-cartesian-grid line { stroke: hsl(var(--border)); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Scrollbars: thin (6 px) and in the page's colours, on the page and every inner scroll area — a
+   rounded light-grey handle on a clear track, teal on hover. Chrome / Edge / Safari use the
+   ::-webkit-scrollbar rules (they would ignore them if the standard properties below were set);
+   Firefox, which has no ::-webkit-scrollbar, gets the standard thin bar in the same colours. */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: hsl(var(--muted-foreground) / .25); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: hsl(var(--primary) / .6); }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: hsl(var(--muted-foreground) / .3) transparent; }
+}

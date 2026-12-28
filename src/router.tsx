@@ -1,4 +1,5 @@
 import { createBrowserHistory, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { DemandAnalyticsPage } from "@/pages/DemandAnalytics/DemandAnalyticsPage";
 import { isMod, isTf, type ModId, type TfId } from "@/data/engine";
 import { AppShell } from "@/components/AppShell";
 import { OverviewPage } from "@/pages/Overview/OverviewPage";
@@ -44,6 +45,7 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: "/modules/$moduleId/row", component: ModuleOverviewPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/cell/$moduleId", component: CellPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/snapshot", component: SnapshotPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: "/analytics/demand", component: DemandAnalyticsPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/horizon", component: PlanningHorizonPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/reports", component: ReportsPage }),
   createRoute({ getParentRoute: () => rootRoute, path: "/glossary", component: GlossaryPage }),

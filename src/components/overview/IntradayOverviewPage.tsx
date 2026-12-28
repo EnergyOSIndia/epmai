@@ -295,7 +295,7 @@ export function MarketOverviewPage({ horizon }: { horizon: OverviewHorizon }) {
 
   return (
     // The whole window width, like Market Intelligence's Market Detail.
-    <div className="-mx-2 -mt-4 space-y-2 rounded-[10px] border bg-card p-2 lg:-mx-6">
+    <div className="space-y-2 rounded-[10px] border bg-card p-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {nav}

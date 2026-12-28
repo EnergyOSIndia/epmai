@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { PanelProvider } from "@/lib/panels";
 import { keepH } from "@/lib/horizon";
 import { pageTrail } from "@/lib/prettyUrls";
+import { AnalyticsHorizonStrip } from "@/pages/DemandAnalytics/DemandAnalyticsPage";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/theme/ThemeProvider";
 import { CellTabStrip } from "./CellTabStrip";
@@ -23,8 +24,8 @@ import { getAccessToken } from "@/lib/auth";
 
 const AUTH_PATHS = ["/login", "/verify-otp"];
 
-const navCls = "rounded-md px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
-const navActive = { className: "!bg-accent !text-foreground font-semibold" };
+const navCls = "rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+const navActive = { className: "!bg-primary/10 !text-primary font-semibold" };
 
 const dockCls = "grid h-10 w-10 place-items-center rounded-full border bg-card text-muted-foreground shadow-md transition-colors hover:bg-accent hover:text-foreground";
 const dockActive = { className: "!border-primary !bg-primary !text-primary-foreground" };
@@ -78,7 +79,6 @@ export function AppShell() {
       </div>
     );
   }
-  const isCommand = pathname === "/";
   const isHorizon = pathname === "/horizon";
   const isModulesIndex = pathname === "/modules";
   const isOverview = pathname === "/overview";
@@ -86,73 +86,29 @@ export function AppShell() {
   // and its complete-row view (/modules/X/row) all carry the time-horizon strip, which leads with
   // the Overview tab — scoped to the open module on the module/row pages.
   const showHorizonStrip = isOverview || isModulesIndex || pathname.startsWith("/modules/");
+  // Demand Analytics (from the Home page's Demand name) carries its own horizon strip.
+  const isDemandAnalytics = pathname === "/analytics/demand";
   const isCell = pathname.startsWith("/cell/");
-  // Demand's "Demand Tune up" cell page drops its title/KPI row for a full-bleed
-  // 96-block chart + tuneup panel — same page at every horizon — same reasoning as
-  // the horizon pages above.
-  const cellMod = isCell ? pathname.split("/")[2] : null;
-  const cellTab = (location.search as { t?: string }).t;
-  const isCellTuneup = isCell && cellMod === "demand" && cellTab === "tuneup";
-  // Demand's "Forecast accuracy" cell page gets the same full-bleed dummy-dashboard
-  // treatment — same page at every horizon.
-  const isCellForecastAcc = isCell && cellMod === "demand" && cellTab === "acc";
-  // Supply's "Supply Bifurcation" cell view (the grids / calendar) uses the full window too.
-  const isCellSupplyBifurcation = isCell && ((cellMod === "supply" && cellTab === "bifurcation") || (cellMod === "mi" && cellTab === "marketdetail"));
-  // Optimization & Scheduling cell pages (merit order with its plant cards, market position,
-  // savings) use the full window too.
-  const isCellOpt = isCell && cellMod === "opt";
-  // Optimization & Scheduling → Intra-day → Exchange is the trading desk: wide session tables.
-  const isCellTradeDesk = isCell && cellMod === "opt" && cellTab === "exchange" && (location.search as { m?: string }).m === "id";
-  // Market Intelligence → Intra-day → Price forecast band is the full-width market forecast.
-  const isCellMiForecast = isCell && cellMod === "mi" && cellTab === "mcp" && ["id", "da", "wk", "mo"].includes((location.search as { m?: string }).m ?? "");
-  // Demand → Zone-wise demand (Intra-day … Month ahead): the full-window zone forecast page.
-  const cellTfNow = isCell ? (location.search as { m?: string }).m ?? readLocalTf("epm.m") : null;
-  const isCellZone = isCell && cellMod === "demand" && cellTab === "zone" && ["id", "da", "wk", "mo"].includes(cellTfNow ?? "");
-  // Market Intelligence's Overview cell view at Day-ahead / Intra-day: just the one market chart, full window.
+  // The horizon / module the page path falls back to when they aren't in the URL (as the pages do).
+  // (Every page now uses the whole window, so the old per-page full-width rules are gone.)
   const cellTf = isCell ? (location.search as { m?: string }).m ?? readLocalTf("epm.m") : null;
-  const isCellMiOverview = isCell && cellMod === "mi" && (!cellTab || cellTab === "overview") && (cellTf === "da" || cellTf === "id" || cellTf === "wk" || cellTf === "mo");
-  // The Planning-horizon page at Month ahead is the UP DC demand calendar, which wants the full window.
-  // All modules → a module's horizon page (/modules/X?m=) shows the same view as the Planning
-  // horizon, so it follows the same width rules, read from its own module and horizon.
   const moduleSeg = pathname.startsWith("/modules/") && !pathname.endsWith("/row") ? pathname.split("/")[2] : null;
   const isModulePage = !!moduleSeg;
   const planTf = isModulePage
     ? (location.search as { m?: string }).m ?? readLocalTf("epm.m")
     : (location.search as { h?: string }).h ?? readLocalTf("epm.h");
   const planMod = isModulePage ? moduleSeg : (location.search as { mod?: string }).mod ?? readLocalTf("epm.mod") ?? "overview";
-  const monthCalMod = planMod === "overview" || planMod === "demand" || planMod === "supply" || planMod === "opt" || planMod === "mi";
-  // Week ahead for Supply/Demand renders the same small-multiples day grid as Month ahead,
-  // so it claims the full window too.
-  const weekGridMod = planMod === "supply" || planMod === "demand" || planMod === "mi";
-  // Day ahead for Supply/Demand drops its title/KPI row for a day-badge control row (Market
-  // Intelligence's is the full-window Market Detail page),
-  // same reasoning as Week ahead above.
-  const dayGridMod = planMod === "supply" || planMod === "demand" || planMod === "mi";
-  const isHorizonCalendar = (pathname === "/horizon" || isModulePage) &&
-    ((planTf === "mo" && monthCalMod) || (planTf === "yr" && (planMod === "overview" || planMod === "demand" || planMod === "supply" || planMod === "mi")) || (planTf === "wk" && weekGridMod) || (planTf === "da" && dayGridMod)) ||
-    // Planning horizon Real-time / Intra-day Demand and Supply (and Intra-day Market Intelligence)
-    // are the Day-ahead page too.
-    (pathname === "/horizon" && (planTf === "dr" || planTf === "id") && (planMod === "demand" || planMod === "supply")) ||
-    (pathname === "/horizon" && planTf === "id" && planMod === "mi") ||
-    // The Overview from Intra-day to Month ahead is the market overview page.
-    (pathname === "/horizon" && planMod === "overview" && (planTf === "id" || planTf === "da" || planTf === "wk" || planTf === "mo"));
-  // The Long-term horizon lays out the full-screen load-profile / box-plot grids and the wide
-  // analytics view, so it claims the full window too.
-  const isHorizonLongTerm = (pathname === "/horizon" || isModulePage) && planTf === "lt";
   // The header's page path (from the internal route; horizon / module fall back as the pages do).
   const trail = pageTrail(pathname, location.search as Record<string, unknown>, { tf: isCell ? cellTf : planTf, mod: planMod });
-
-  // Pages that lay out every module or every horizon use the full window; focused pages stay capped.
-  const fullWidth = isCommand || isModulesIndex || pathname === "/snapshot" || pathname.endsWith("/row") || isHorizonCalendar || isHorizonLongTerm || isCellTuneup || isCellForecastAcc || isCellSupplyBifurcation || isCellMiOverview || isCellOpt || isCellZone || isCellTradeDesk || isCellMiForecast || pathname === "/theme/legends";
 
   return (
     <TooltipProvider delayDuration={150}>
       <PanelProvider>
         <div className="min-h-full">
-          <header className="sticky z-30 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85" style={{ top: "env(safe-area-inset-top, 0px)" }}>
+          <header className="sticky z-30 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85" style={{ top: "env(safe-area-inset-top, 0px)" }}>
             {/* The top row spans the whole window in three parts: logo and name on the far left, the main menu
                 in the centre, the page path with theme and profile on the far right (wraps on narrow screens). */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2 pt-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-6">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-2 pb-2 pt-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
               {/* EnergyOS logo straight on the header's background (the image is transparent) and the app name.
                   Dark themes: a light backing, so the navy lettering stays readable. */}
               <Link to="/" search={keepH} aria-label="EPM AI home" className="flex shrink-0 items-center gap-3 justify-self-start leading-none">
@@ -160,7 +116,8 @@ export function AppShell() {
                 <span className="condensed block text-xl font-bold tracking-tight">EPM AI</span>
               </Link>
 
-              <nav className="flex flex-wrap items-center gap-1.5 justify-self-center" aria-label="Main">
+              {/* The main menu as one card, like the tab strips and the page cards. */}
+              <nav className="flex flex-wrap items-center gap-1 justify-self-center rounded-xl border bg-card p-1 shadow-sm" aria-label="Main">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Link to="/" search={keepH} aria-label="Home" className={cn(navCls, "grid place-items-center px-2")} activeProps={navActive} activeOptions={{ exact: true, includeSearch: false }}>
@@ -177,7 +134,7 @@ export function AppShell() {
               <div className="flex min-w-0 flex-1 items-center justify-end gap-3 justify-self-stretch">
                 {/* Where you are: e.g. Details › Day-ahead › Market Intelligence › Price forecast band. */}
                 <nav aria-label="You are here" className="flex min-w-0 items-center">
-                  <ol className="flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted/70 px-3 py-1.5 text-[13px] font-medium text-foreground/75">
+                  <ol className="flex min-w-0 items-center gap-1.5 rounded-xl border bg-card px-3 py-2 text-[13px] font-medium text-foreground/75 shadow-sm">
                     {trail.map((name, i) => (
                       <li key={i} className={cn("flex min-w-0 items-center gap-1.5", i === trail.length - 1 && "font-bold text-foreground")}>
                         {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-foreground/50" aria-hidden />}
@@ -195,21 +152,28 @@ export function AppShell() {
 
             {/* module selector, only on the all-horizons page */}
             {isHorizon && (
-              <div className="border-t bg-muted/20 px-4 pt-2 lg:px-8">
+              <div className="px-2">
                 <ModuleRuler />
               </div>
             )}
 
             {/* time-horizon strip, on the all-modules gallery and a single module's page */}
             {showHorizonStrip && (
-              <div className="border-t bg-muted/20 px-4 pt-2 lg:px-8">
+              <div className="px-2">
                 <HorizonStrip />
+              </div>
+            )}
+
+            {/* Demand Analytics: Real-time … Long term */}
+            {isDemandAnalytics && (
+              <div className="px-2">
+                <AnalyticsHorizonStrip />
               </div>
             )}
 
             {/* cell view strip (Overview + each detail metric) */}
             {isCell && (
-              <div className="border-t bg-muted/20 px-4 pt-2 lg:px-8">
+              <div className="px-2">
                 <CellTabStrip />
               </div>
             )}
@@ -217,7 +181,8 @@ export function AppShell() {
 
           {/* The Command centre fits the window (its grid grows to the bottom edge), so it drops the tall
               bottom padding the other pages keep. */}
-          <main className={cn("mx-auto px-4 pt-6 lg:px-8", isCommand ? "pb-3" : "pb-20", fullWidth ? "max-w-none" : "max-w-[1400px]")}>
+          {/* Every page uses the whole window with one 8 px edge, the same as the header and the strips. */}
+          <main className="px-2 pb-2 pt-2">
             <Outlet />
           </main>
         </div>

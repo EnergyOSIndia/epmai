@@ -175,7 +175,7 @@ export function ZoneDemandForecast({ kind }: { kind: ZoneKind }) {
   }
 
   return (
-    <div ref={rootRef} className="flex min-h-[640px] flex-col gap-2.5" style={{ height: `calc(100vh - ${top}px - 16px)`, marginTop: -16, marginBottom: -64 }}>
+    <div ref={rootRef} className="flex min-h-[640px] flex-col gap-2.5" style={{ height: `calc(100vh - ${top}px - 16px)` }}>
       {body}
     </div>
   );
