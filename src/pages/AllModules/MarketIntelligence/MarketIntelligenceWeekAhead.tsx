@@ -95,7 +95,7 @@ function MarketIntelligenceWeekAheadPage() {
       ref={rootRef}
       className="flex flex-col rounded-[10px] border bg-card p-3 xl:min-h-[640px]"
       // Negative bottom margin cancels the page's bottom padding so nothing scrolls.
-      style={{ height: `calc(100vh - ${top}px - 16px)`, marginBottom: -64 }}
+      style={{ height: `calc(100vh - ${top}px - 16px)` }}
     >
       <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-4">

@@ -90,7 +90,7 @@ function DaySupplyPage({ mode = "day" }: { mode?: "day" | "intraday" | "realtime
   return (
     // Uses the whole window width like Market Intelligence's Market Detail: negative margins take back
     // most of the page padding.
-    <div className="-mx-2 -mt-4 space-y-2 rounded-[10px] border bg-card p-2 lg:-mx-6">
+    <div className="space-y-2 rounded-[10px] border bg-card p-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {mode === "realtime"
           ? <span className="inline-flex h-8 items-center rounded-[10px] border bg-card px-3 text-[12px] font-semibold">Today · Real time</span>

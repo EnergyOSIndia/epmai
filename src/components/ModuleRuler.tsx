@@ -17,11 +17,10 @@ export function ModuleRuler() {
   const { mod, setMod } = useHorizonModule();
   return (
     <div className="flex items-center gap-3">
-      <span className="hidden shrink-0 text-xs text-muted-foreground xl:block">Module</span>
       <div role="radiogroup" aria-label="Module" className="scroll-x -mx-1 flex-1 px-1 pb-2">
-        <div className="grid overflow-visible rounded-md border bg-card"
+        <div className="grid gap-1 overflow-visible rounded-xl border bg-card p-1 shadow-sm"
           style={{ gridTemplateColumns: `repeat(${RULER.length}, minmax(0,1fr))`, minWidth: RULER.length * 92 }}>
-          {RULER.map((m, k) => {
+          {RULER.map((m) => {
             const on = m.id === mod;
             return (
               <button
@@ -30,8 +29,7 @@ export function ModuleRuler() {
                 aria-checked={on}
                 data-on={on}
                 onClick={() => setMod(m.id)}
-                className={cn("ruler-seg px-2 py-1.5 text-left transition-colors hover:bg-accent",
-                  k > 0 && "border-l", k === 0 && "rounded-l-[5px]", k === RULER.length - 1 && "rounded-r-[5px]")}
+                className={cn("ruler-seg rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-accent")}
               >
                 <span className="block truncate text-[13px] font-semibold leading-tight">{m.name}</span>
                 <span className={cn("block truncate text-[11px] leading-tight", on ? "opacity-85" : "text-muted-foreground")}>{m.sub}</span>

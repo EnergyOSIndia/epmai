@@ -24,11 +24,10 @@ export function CellTabStrip() {
 
   return (
     <div className="flex items-center gap-3">
-      <span className="hidden shrink-0 text-xs text-muted-foreground xl:block">View</span>
       <div role="radiogroup" aria-label="Cell view" className="scroll-x -mx-1 flex-1 px-1 pb-2">
-        <div className="grid overflow-visible rounded-md border bg-card"
+        <div className="grid gap-1 overflow-visible rounded-xl border bg-card p-1 shadow-sm"
           style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0,1fr))`, minWidth: items.length * 128 }}>
-          {items.map((it, k) => {
+          {items.map((it) => {
             const on = it.id === active;
             return (
               <button
@@ -37,8 +36,7 @@ export function CellTabStrip() {
                 aria-checked={on}
                 data-on={on}
                 onClick={() => setTab(it.id)}
-                className={cn("ruler-seg px-2.5 py-2 text-left text-[13px] font-semibold transition-colors hover:bg-accent",
-                  k > 0 && "border-l", k === 0 && "rounded-l-[5px]", k === items.length - 1 && "rounded-r-[5px]")}
+                className={cn("ruler-seg rounded-lg px-3 py-2 text-left text-[13px] font-semibold transition-colors hover:bg-accent")}
               >
                 <span className="block truncate">{it.n}</span>
               </button>

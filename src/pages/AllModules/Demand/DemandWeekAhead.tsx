@@ -84,8 +84,8 @@ function DemandWeekAheadGrid() {
       ref={rootRef}
       // Negative margins take back most of the page padding so the grid uses the whole window;
       // the bottom one cancels the page's bottom padding so nothing scrolls.
-      className="-mx-2 -mt-4 flex flex-col rounded-[10px] border bg-card p-2 lg:-mx-6 xl:min-h-[640px]"
-      style={{ height: `calc(100vh - ${top}px - 8px)`, marginBottom: -72 }}
+      className="flex flex-col rounded-[10px] border bg-card p-2 xl:min-h-[640px]"
+      style={{ height: `calc(100vh - ${top}px - 8px)` }}
     >
       <div className="mb-2 flex shrink-0 items-center justify-end gap-2">
         <WeekNavigator

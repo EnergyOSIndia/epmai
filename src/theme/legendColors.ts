@@ -11,7 +11,7 @@
 export type LegendGroupId =
   | "demand" | "weather" | "market" | "supply" | "zone" | "exchange"
   | "sources" | "consumers" | "venues" | "network" | "trading" | "costs" | "schedule" | "plants" | "ovTrade" | "ovMarket"
-  | "compare" | "periods" | "general" | "stackPalette" | "linePalette";
+  | "compare" | "periods" | "general" | "seasonYears" | "stackPalette" | "linePalette";
 
 export type Mark = "line" | "dash" | "bar" | "area" | "stack";
 
@@ -35,6 +35,7 @@ export const LEGEND_GROUPS: { id: LegendGroupId; name: string; note?: string }[]
   { id: "compare", name: "Comparison & distribution" },
   { id: "periods", name: "Day periods" },
   { id: "general", name: "General bars & status", note: "Single-series bars, the highlighted (current) item against the others, and good / watch / bad status bars." },
+  { id: "seasonYears", name: "Demand Analytics · season bars", note: "Colours, in order, for the years of the Season Average Demand chart (Demand Analytics · Year ahead)." },
   { id: "stackPalette", name: "Stacked series palette", note: "Colours, in order, for stacked series whose names come from the data (supply categories, plants, variable-cost bands)." },
   { id: "linePalette", name: "Line series palette", note: "Colours, in order, for line series whose names come from the data (load-grid groups, one line per day)." },
 ];
@@ -186,6 +187,13 @@ const DEFS = [
   ["stack11", "Stack 11", "stackPalette", "stack", "#BEF264", "#55702A", "Dynamic stacked series"],
   ["stack12", "Stack 12", "stackPalette", "stack", "#F0ABFC", "#7A4C80", "Dynamic stacked series"],
 
+  ["seasonYear1", "Soft Blue", "seasonYears", "bar", "#8DBCEB", "#8DBCEB", "Demand Analytics · Season Average Demand"],
+  ["seasonYear2", "Mint Green", "seasonYears", "bar", "#83C9B7", "#83C9B7", "Demand Analytics · Season Average Demand"],
+  ["seasonYear3", "Peach Orange", "seasonYears", "bar", "#F2B879", "#F2B879", "Demand Analytics · Season Average Demand"],
+  ["seasonYear4", "Lavender Purple", "seasonYears", "bar", "#B7A0E8", "#B7A0E8", "Demand Analytics · Season Average Demand"],
+  ["seasonYear5", "Dusty Rose", "seasonYears", "bar", "#E89AAE", "#E89AAE", "Demand Analytics · Season Average Demand"],
+  ["seasonYear6", "Soft Teal", "seasonYears", "bar", "#80B9C2", "#80B9C2", "Demand Analytics · Season Average Demand"],
+
   ["line1", "Line 1", "linePalette", "line", "#0D9488", "#2DD4BF", "Dynamic line series"],
   ["line2", "Line 2", "linePalette", "line", "#2563EB", "#60A5FA", "Dynamic line series"],
   ["line3", "Line 3", "linePalette", "line", "#16A34A", "#4ADE80", "Dynamic line series"],
@@ -295,7 +303,8 @@ export function visibilityWarnings(o: LegendOverrides): Warning[] {
       const min = l.mark === "stack" ? 1.15 : l.mark === "bar" || l.mark === "area" ? 1.6 : 2.4;
       const cr = contrast(c, CARD_BG[mode]);
       if (cr < min) out.push({ key: l.key, mode, text: `Low contrast with the ${mode} background (${cr.toFixed(1)}:1)` });
-      const palette = l.group === "stackPalette" || l.group === "linePalette";
+      // Palettes hand out their colours in order (the season bars too: one per year, side by side).
+      const palette = l.group === "stackPalette" || l.group === "linePalette" || l.group === "seasonYears";
       const peers = LEGENDS.filter((m) => m.group === l.group);
       for (const m of peers) {
         if (m.key <= l.key) continue;

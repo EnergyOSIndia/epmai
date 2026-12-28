@@ -180,9 +180,9 @@ export function SupplyPeriodPage({ kind }: { kind: SupplyPeriodKind }) {
   return (
     <div
       ref={rootRef}
-      className="-mx-2 -mt-4 flex min-h-[560px] flex-col gap-2 rounded-[10px] border bg-card p-2 lg:-mx-6"
+      className="flex min-h-[560px] flex-col gap-2 rounded-[10px] border bg-card p-2"
       // The bottom margin cancels the page's bottom padding so the page itself doesn't scroll.
-      style={{ height: `calc(100vh - ${top}px - 8px)`, marginBottom: -72 }}
+      style={{ height: `calc(100vh - ${top}px - 8px)` }}
     >
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <GraphTypeDropdown value={type} onChange={setType} options={graphTypes} />

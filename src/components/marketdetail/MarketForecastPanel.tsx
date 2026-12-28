@@ -152,8 +152,8 @@ export function MarketForecastPanel({ tf = "id" }: { tf?: "id" | "da" }) {
   return (
     <div
       ref={rootRef}
-      className="-mx-2 -mt-4 flex min-h-[480px] flex-col overflow-hidden rounded-[10px] border border-border bg-background lg:-mx-6"
-      style={{ height: `calc(100vh - ${top}px - 8px)`, marginBottom: -72 }}
+      className="flex min-h-[480px] flex-col overflow-hidden rounded-[10px] border border-border bg-background"
+      style={{ height: `calc(100vh - ${top}px - 8px)` }}
     >
       {/* Toolbar: date and block on the left; the exchange (IEX only), Table and Block / Average on the right. */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2">

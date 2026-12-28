@@ -3,9 +3,8 @@ import { TFS, isMod, type ModId } from "@/data/engine";
 import { keepH, useModuleTf } from "@/lib/horizon";
 import { cn } from "@/lib/utils";
 
-const segCls = (k: number, last: boolean) =>
-  cn("ruler-seg px-2 py-1.5 text-left transition-colors hover:bg-accent",
-    k > 0 && "border-l", k === 0 && "rounded-l-[5px]", last && "rounded-r-[5px]");
+const segCls = (_k: number, _last: boolean) =>
+  cn("ruler-seg rounded-lg px-3 py-1.5 text-left transition-colors hover:bg-accent");
 
 /** Time-horizon strip for a module page: pick which planning horizon the current module is shown
  *  at (drives ?m). Leads with an "Overview" tab — scoped to the selected module (its complete
@@ -32,9 +31,8 @@ export function HorizonStrip() {
 
   return (
     <div className="flex items-center gap-3">
-      <span className="hidden shrink-0 text-xs text-muted-foreground xl:block">Planning horizon</span>
       <div role="group" aria-label="Planning horizon" className="scroll-x -mx-1 flex-1 px-1 pb-2">
-        <div className="grid overflow-visible rounded-md border bg-card"
+        <div className="grid gap-1 overflow-visible rounded-xl border bg-card p-1 shadow-sm"
           style={{ gridTemplateColumns: `repeat(${total}, minmax(0,1fr))`, minWidth: total * 92 }}>
           {/* Overview — the selected module's complete view, or the all-module Overview page */}
           {mod ? (

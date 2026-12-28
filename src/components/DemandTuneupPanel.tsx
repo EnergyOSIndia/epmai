@@ -547,7 +547,7 @@ export function DemandTuneupPanel({ tf }: { tf: TfId }) {
       ref={rootRef}
       className="flex min-h-[560px] flex-col gap-3"
       // Negative bottom margin cancels the page's bottom padding so the page itself doesn't scroll.
-      style={{ height: `calc(100vh - ${top}px - 16px)`, marginBottom: -64 }}
+      style={{ height: `calc(100vh - ${top}px - 16px)` }}
     >
       {/* ── Location pickers + the period control, like the Demand page ── */}
       <div className="grid shrink-0 grid-cols-2 gap-2.5 md:grid-cols-5">

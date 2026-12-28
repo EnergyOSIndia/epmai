@@ -167,8 +167,8 @@ export function MarketDetailPage({ kind = "day" }: { kind?: "day" | "week" | "mo
       ref={rootRef}
       // Negative margins take back most of the page padding so the card uses the whole window;
       // the bottom one cancels the page's bottom padding so the page itself doesn't scroll.
-      className="-mx-2 -mt-4 flex min-h-[480px] flex-col overflow-hidden rounded-[10px] border border-border bg-background lg:-mx-6"
-      style={{ height: `calc(100vh - ${top}px - 8px)`, marginBottom: -72 }}
+      className="flex min-h-[480px] flex-col overflow-hidden rounded-[10px] border border-border bg-background"
+      style={{ height: `calc(100vh - ${top}px - 8px)` }}
     >
       {/* One toolbar: date and block on the left, exchange / table toggles on the right. */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2">
