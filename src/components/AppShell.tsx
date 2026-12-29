@@ -105,7 +105,7 @@ export function AppShell() {
     <TooltipProvider delayDuration={150}>
       <PanelProvider>
         <div className="min-h-full">
-          <header className="sticky z-30 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85" style={{ top: "env(safe-area-inset-top, 0px)" }}>
+          <header className="sticky z-30 bg-background" style={{ top: "env(safe-area-inset-top, 0px)" }}>
             {/* The top row spans the whole window in three parts: logo and name on the far left, the main menu
                 in the centre, the page path with theme and profile on the far right (wraps on narrow screens). */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-2 pb-2 pt-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
