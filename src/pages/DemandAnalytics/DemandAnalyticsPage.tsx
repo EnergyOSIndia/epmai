@@ -8,14 +8,17 @@ import { AXIS, GRID, highlight, showing, useBoxHeight } from "@/components/overv
 import { InteractiveLegend, type LegendItem } from "@/components/dayahead/InteractiveLegend";
 import { supplyTooltipHtml } from "@/components/weeksupply/SupplyTooltip";
 import { SyncDbButton } from "@/components/SyncDbButton";
-import { useLongTermDemandAnalytics, type LongTermDemandAnalytics } from "@/lib/demandAnalytics";
-import { colorOf, lg, lineColor, type LegendKey } from "@/theme/legendColors";
+import { useLongTermDemandAnalytics, useYearAheadDemandAnalytics, type LongTermDemandAnalytics, type YearAheadDemandAnalytics } from "@/lib/demandAnalytics";
+import { YearNavigator } from "@/components/weeksupply/SupplyPeriodPage";
+import { istNow } from "@/data/engine";
+import { colorOf, lg, lineColor, lineKey, namedKey, type LegendKey } from "@/theme/legendColors";
 import { useLegendColors } from "@/theme/LegendColorsProvider";
 import { cn } from "@/lib/utils";
 
 /** Demand Analytics (/analytics/demand/<horizon>, from the Home page's Demand name): the demand's
  *  history and patterns per planning horizon. The horizon comes from ?m (Long term by default — the
- *  multi-year view of demand-analytics/Long-Term). */
+ *  multi-year view of demand-analytics/Long_Term); Year ahead shows one year (demand-analytics/year-ahead,
+ *  this year by default) in the same cards. */
 export const DEFAULT_ANALYTICS_TF: TfId = "lt";
 export const isTfId = (v: unknown): v is TfId => TFS.some((t) => t.id === v);
 
@@ -57,6 +60,7 @@ export function DemandAnalyticsPage() {
   const year = useLongTermDemandAnalytics(tf === "lt");
   const name = TFS.find((t) => t.id === tf)!.name;
 
+  if (tf === "yr") return <YearAheadView />;
   if (tf !== "lt") {
     return (
       <div className={cn(CARD, FULL, "items-center p-8 text-[12px] text-muted-foreground")}>
@@ -135,6 +139,9 @@ function baseOptions(height: number, categories: string[], header: (i: number) =
     },
     plotOptions: {
       series: { animation: false, marker: { enabled: false }, states: { inactive: { enabled: false } } },
+      // Lines and areas run edge to edge (first point on the left edge, last on the right) instead of
+      // starting half a slot in; bars keep their slots.
+      line: { pointPlacement: "on" }, spline: { pointPlacement: "on" }, area: { pointPlacement: "on" }, areaspline: { pointPlacement: "on" },
       column: { borderWidth: 0, groupPadding: 0.12, pointPadding: 0.04 },
     },
   };
@@ -350,5 +357,163 @@ function Kpi({ label, value, unit, note, action }: { label: string; value: strin
       </div>
       {note && <div className="text-[11px] text-muted-foreground">{note}</div>}
     </div>
+  );
+}
+
+/* ── Year ahead: one year, month by month (demand-analytics/year-ahead) ─────────────────────────── */
+
+/** Year ahead, built like Long term: the same tiles, chart cards, legends and growth chart, for one
+ *  year (this year by default; the navigator goes back to the first year with data). API values only. */
+function YearAheadView() {
+  const thisYear = istNow().getFullYear();
+  const [year, setYear] = useState(thisYear);
+  const q = useYearAheadDemandAnalytics(true, year);
+  const nav = <YearNavigator year={year} canNext={year < thisYear} onShift={(dir) => setYear((y) => Math.min(thisYear, y + dir))} />;
+  return (
+    <div className={cn("flex flex-col gap-2", FULL)}>
+      {q.error && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2">
+          <p className="flex items-center gap-2 text-[12px] text-amber-800"><AlertTriangle className="h-3.5 w-3.5" />{q.error}</p>
+          {nav}
+        </div>
+      )}
+      {!q.data ? (q.loading ? <div className="h-72 animate-pulse rounded-xl bg-muted" /> : null) : <YearAheadAnalytics d={q.data} nav={nav} onSync={q.sync} />}
+    </div>
+  );
+}
+
+/** The months' colours, one per month (the line palette's 12 slots), used on the Load Curve. */
+const monthKey = (m: string, i: number): LegendKey => namedKey(m) ?? lineKey(i);
+const monthColor = (m: string, i: number) => lg(monthKey(m, i));
+
+function YearAheadAnalytics({ d, nav, onSync }: { d: YearAheadDemandAnalytics; nav: ReactNode; onSync: () => Promise<boolean> }) {
+  const { isDark, overrides } = useLegendColors();
+  const months = d.monthly.map((m) => m.month);
+  const short = (m: string) => m.slice(0, 3);
+  const peakLegend: LegendItem[] = [
+    { key: "Peak", label: "Peak", color: lg("actual"), mark: "bar" },
+    { key: "Lowest", label: "Lowest", color: lg("systemForecast"), mark: "bar" },
+  ];
+  const avgLegend: LegendItem[] = [{ key: String(d.year), label: String(d.year), color: lineColor(String(d.year), 0), mark: "line" }];
+  const monthLegend: LegendItem[] = months.map((m, i) => ({ key: m, label: short(m), color: monthColor(m, i), mark: "line" }));
+  const seasonLegend: LegendItem[] = [{ key: "Season average", label: "Season average", color: lg("seasonYear1"), mark: "bar" }];
+  const growthLegend: LegendItem[] = [
+    { key: "Surplus", label: "Surplus", color: lg("surplus"), mark: "bar" },
+    { key: "Deficit", label: "Deficit", color: lg("deficit"), mark: "bar" },
+    { key: "No change", label: "No change", color: lg("otherItems"), mark: "bar" },
+  ];
+  const curveCats = d.loadCurve.map((b) => b.time.slice(0, 5));
+  const growthCats = d.growth.map((g) => `${g.from}→${g.to}`);
+  const tone = (v: number | null) => (v == null ? "" : v >= 0 ? "text-emerald-600" : "text-rose-600");
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <div className="relative rounded-xl border bg-card px-3 py-2">
+          <div className="text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">Year</div>
+          <div className="mt-1">{nav}</div>
+        </div>
+        <Kpi label="State" value={d.state} />
+        <Kpi label="Months" value={months.length ? `${short(months[0])} – ${short(months[months.length - 1])}` : "—"} />
+        <Kpi label="Today" value={fmtDate(d.today)} action={<SyncDbButton onSync={onSync} />} />
+      </div>
+
+      <div className="grid gap-2 lg:h-[380px] lg:grid-cols-2 max-lg:auto-rows-[340px]">
+        <ChartCard title="Peak and Lowest Demand" note={`highest and lowest block of each month · ${d.year}`} legend={peakLegend}>
+          {(h, hidden, onChart) => <Chart options={withSeries(baseOptions(h, d.peaks.map((p) => short(p.month)), (i) => `${d.peaks[i]?.month ?? ""} ${d.year}`, onChart), [
+            { type: "column", name: "Peak", color: lg("actual"), borderRadius: 3, data: d.peaks.map((p) => p.peak) },
+            { type: "column", name: "Lowest", color: lg("systemForecast"), borderRadius: 3, data: d.peaks.map((p) => p.lowest) },
+          ], hidden)} />}
+        </ChartCard>
+        <ChartCard title="Monthly Average Demand" note={`each month's average · ${d.year}`} legend={avgLegend}>
+          {(h, hidden, onChart) => <Chart options={withSeries(baseOptions(h, months.map(short), (i) => `${months[i]} ${d.year}`, onChart), [
+            {
+              type: "areaspline", name: String(d.year), color: lineColor(String(d.year), 0), lineWidth: 3, fillOpacity: 0.1, threshold: null,
+              marker: { enabled: true, radius: 3.5, symbol: "circle", lineWidth: 1.5, lineColor: "#ffffff" }, data: d.monthly.map((m) => m.demand),
+            },
+          ], hidden)} />}
+        </ChartCard>
+      </div>
+
+      <div className="grid gap-2 lg:h-[380px] lg:grid-cols-2 max-lg:auto-rows-[340px]">
+        <ChartCard title="Load Curve" note={`each month's average per 15-min block · ${d.year}`} legend={monthLegend}>
+          {(h, hidden, onChart) => {
+            // Like Long term's Load Curve: smooth lines, the latest month with data bold in front with a
+            // light fill, the month before a bit lighter, older months thin and faded behind.
+            const base = baseOptions(h, curveCats, (i) => `Block ${i + 1} (${d.loadCurve[i]?.time ?? ""})`, onChart, 8);
+            const has = (m: string) => d.loadCurve.some((b) => b.byMonth[m] != null);
+            const withData = months.filter(has);
+            const series = showing<any>(months.map((m, i) => {
+              const age = withData.length - 1 - withData.indexOf(m); // 0 = latest month with data
+              const latest = age === 0;
+              return {
+                type: latest ? "areaspline" : "spline", name: m, color: monthColor(m, i), data: d.loadCurve.map((b) => b.byMonth[m] ?? null),
+                lineWidth: latest ? 3 : age === 1 ? 2 : 1.5,
+                opacity: latest ? 1 : age === 1 ? 0.85 : 0.55,
+                zIndex: months.length - age,
+                ...(latest ? { fillOpacity: 0.1, threshold: null } : {}),
+                marker: { enabled: false },
+                states: { hover: { lineWidthPlus: 1 } },
+              };
+            }), hidden);
+            return <Chart options={{ ...base, yAxis: { ...(base.yAxis as object), ...autoAxis(series) }, series }} />;
+          }}
+        </ChartCard>
+        <ChartCard title="Season Average Demand" note={`each season's average · ${d.year}`} legend={seasonLegend}>
+          {(h, hidden, onChart) => <Chart options={withSeries(baseOptions(h, d.seasons.map((s) => s.name), (i) => `${d.seasons[i]?.name ?? ""} (${(d.seasons[i]?.months ?? []).map(short).join(", ")})`, onChart), [
+            {
+              type: "column", name: "Season average", color: lg("seasonYear1"), borderRadius: 3, borderWidth: 1,
+              borderColor: darker(colorOf("seasonYear1", isDark, overrides), 0.28), pointPadding: 0.08, groupPadding: 0.08, data: d.seasons.map((s) => s.demand),
+            },
+          ], hidden)} />}
+        </ChartCard>
+      </div>
+
+      {d.growth.length > 0 && (
+        <div className="grid gap-2 lg:h-[380px] lg:grid-cols-2 max-lg:auto-rows-[minmax(340px,auto)]">
+          <ChartCard title="Month-on-Month Growth" note={`against the previous month · ${d.year}`} legend={growthLegend}>
+            {(h, hidden, onChart) => {
+              const base = baseOptions(h, growthCats, (i) => `${d.growth[i]?.from ?? ""} → ${d.growth[i]?.to ?? ""} ${d.year}`, onChart);
+              const series = showing<any>([
+                { type: "column", name: "Surplus", color: lg("surplus"), borderRadius: 3, data: d.growth.map((g) => (g.status === "surplus" && g.pct !== 0 ? g.pct : null)) },
+                { type: "column", name: "Deficit", color: lg("deficit"), borderRadius: 3, data: d.growth.map((g) => (g.status === "deficit" && g.pct !== 0 ? g.pct : null)) },
+                { type: "column", name: "No change", color: lg("otherItems"), borderRadius: 2, minPointLength: 5, data: d.growth.map((g) => (g.pct === 0 ? 0 : null)) },
+              ], hidden);
+              return <Chart options={{
+                ...base,
+                yAxis: { ...(base.yAxis as object), title: { text: "Change %", style: AXIS }, labels: { style: AXIS, format: "{value}%" }, ...autoAxis([...series, { data: [0] }]), plotLines: [{ value: 0, color: "#94a3b8", width: 1, zIndex: 2 }] },
+                plotOptions: { ...base.plotOptions, column: { ...(base.plotOptions as any).column, grouping: false, pointPadding: 0.15, groupPadding: 0.1 } },
+                series,
+              }} />;
+            }}
+          </ChartCard>
+          <div className={CARD}>
+            <div className="mb-1 text-[13px] font-bold">Month-on-Month Growth · {d.year}<span className="ml-2 text-[11px] font-normal text-muted-foreground">values</span></div>
+            <div className="min-h-0 flex-1 overflow-auto">
+              <table className="w-full">
+                <thead className="sticky top-0 bg-card">
+                  <tr className="border-b">
+                    <th className={cn(TH, "py-1")}>Months</th>
+                    <th className={cn(TH, "py-1 text-right")}>From (MW)</th>
+                    <th className={cn(TH, "py-1 text-right")}>To (MW)</th>
+                    <th className={cn(TH, "py-1 text-right")}>Change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.growth.map((g, i) => (
+                    <tr key={g.period} className={i % 2 === 0 ? ZEBRA : undefined}>
+                      <td className={cn(TDS, "font-medium")}>{g.from} → {g.to}</td>
+                      <td className={cn(TDS, "text-right tabular-nums")}>{mw(g.a)}</td>
+                      <td className={cn(TDS, "text-right tabular-nums")}>{mw(g.b)}</td>
+                      <td className={cn(TDS, "text-right font-semibold tabular-nums", tone(g.pct))}>{g.pct == null ? "—" : `${g.pct >= 0 ? "+" : ""}${g.pct.toFixed(2)}%`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
