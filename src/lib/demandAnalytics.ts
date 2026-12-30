@@ -4,7 +4,7 @@ import { authFetch } from "@/lib/auth";
 import { cachedJson } from "@/lib/idbCache";
 import { stateParam } from "@/lib/locations";
 
-/** demand-analytics/Long_Term (Long term horizon): actual demand of every year (2021 → this year) — each year's peak and
+/** demand-analytics/long-term (Long term horizon): actual demand of every year (2021 → this year) — each year's peak and
  *  lowest, the monthly average and the 96-block load curve per year, each season's average per year,
  *  and month-by-month growth between consecutive years. */
 export type LongTermDemandAnalytics = {
@@ -25,7 +25,9 @@ export type LongTermDemandAnalytics = {
 
 type Raw = {
   state: string; years: number[]; data_from: string; data_till: string;
-  // The key's spelling changed once ("peak_Demand" → "peak_demand"): read either.
+  // The key's spelling changed over time ("peak_Demand & lowest_demand" → "peak_demand & lowest_demand" →
+  // "peak_lowest_demand"): read any.
+  peak_lowest_demand?: { year: number; peak_demand: number; lowest_demand: number }[];
   "peak_demand & lowest_demand"?: { year: number; peak_demand: number; lowest_demand: number }[];
   "peak_Demand & lowest_demand"?: { year: number; peak_demand: number; lowest_demand: number }[];
   monthly_average_demand?: { month: string; demand: Record<string, number | null> }[];
@@ -38,12 +40,12 @@ type Raw = {
 
 async function loadLongTerm(): Promise<LongTermDemandAnalytics> {
   const q = new URLSearchParams({ state: await stateParam() });
-  const res = await authFetch(`${BASE_URL}demand-analytics/Long_Term?${q.toString()}`, { headers: { accept: "*/*" } });
+  const res = await authFetch(`${BASE_URL}demand-analytics/long-term?${q.toString()}`, { headers: { accept: "*/*" } });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`.trim());
   const r = (await res.json()) as Raw;
   return {
     state: r.state, years: r.years ?? [], dataFrom: r.data_from, dataTill: r.data_till,
-    peaks: (r["peak_demand & lowest_demand"] ?? r["peak_Demand & lowest_demand"] ?? []).map((x) => ({ year: x.year, peak: x.peak_demand, lowest: x.lowest_demand })),
+    peaks: (r.peak_lowest_demand ?? r["peak_demand & lowest_demand"] ?? r["peak_Demand & lowest_demand"] ?? []).map((x) => ({ year: x.year, peak: x.peak_demand, lowest: x.lowest_demand })),
     monthly: (r.monthly_average_demand ?? []).map((x) => ({ month: x.month, byYear: x.demand ?? {} })),
     loadCurve: (r.load_curve ?? []).map((x) => ({ block: x.block, time: x.time, byYear: x.demand ?? {} })),
     seasons: (r.seasonal_average_demand ?? []).map(({ year, ...rest }) => ({ year, bySeason: rest as Record<string, number | null> })),
@@ -70,7 +72,7 @@ export function useLongTermDemandAnalytics(enabled: boolean) {
   const run = useCallback(async (sync: boolean) => {
     setLoading(!sync); setError(null);
     try {
-      const { value, changed } = await cachedJson("demand-analytics-longterm-v3", loadLongTerm, sync);
+      const { value, changed } = await cachedJson("demand-analytics-longterm-v4", loadLongTerm, sync);
       setData(value);
       return changed;
     } catch (e) {
@@ -158,4 +160,53 @@ export function useYearAheadDemandAnalytics(enabled: boolean, year: number) {
   }, [year]);
   useEffect(() => { if (enabled) void run(false); }, [enabled, run]);
   return { data, error, loading, sync: () => run(true) };
+}
+
+/** demand-analytics/long-term/total-demand: actual demand per month or per season, as the sum or the
+ *  average the API works out, for every year (choose_year=ALL) or one year. */
+export type TotalDemandBy = "month" | "season";
+export type TotalDemandType = "sum" | "average";
+export type LongTermTotalDemand = {
+  years: number[];
+  by: TotalDemandBy;
+  type: TotalDemandType;
+  /** "ALL" or a year. */
+  year: string;
+  /** One group per month / season: each year's value. */
+  groups: { name: string; byYear: Record<string, number | null> }[];
+};
+
+async function loadTotalDemand(by: TotalDemandBy, type: TotalDemandType, year: string): Promise<LongTermTotalDemand> {
+  const q = new URLSearchParams({ state: await stateParam(), choose_year: year, demand_type: by, data_type: type });
+  const res = await authFetch(`${BASE_URL}demand-analytics/long-term/total-demand?${q.toString()}`, { headers: { accept: "*/*" } });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`.trim());
+  // ALL: demand is { year: value }; one year: demand is that year's value.
+  const r = (await res.json()) as { years?: number[]; data?: { month?: string; season?: string; demand: Record<string, number | null> | number | null }[] };
+  const years = r.years ?? [];
+  return {
+    years, by, type, year,
+    groups: (r.data ?? []).map((x) => ({
+      name: x.month ?? x.season ?? "",
+      byYear: x.demand != null && typeof x.demand === "object" ? x.demand : { [String(years[0] ?? year)]: x.demand ?? null },
+    })),
+  };
+}
+
+/** The total-demand breakdown for the picked grouping and measure, cached in IndexedDB per pick. */
+export function useLongTermTotalDemand(by: TotalDemandBy, type: TotalDemandType, year: string) {
+  const [data, setData] = useState<LongTermTotalDemand | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = useCallback(async (sync: boolean) => {
+    setError(null);
+    try {
+      const { value, changed } = await cachedJson(`demand-analytics-total-v2:${year}:${by}:${type}`, () => loadTotalDemand(by, type, year), sync);
+      setData(value);
+      return changed;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  }, [by, type, year]);
+  useEffect(() => { void run(false); }, [run]);
+  return { data: data && data.by === by && data.type === type && data.year === year ? data : null, error, sync: () => run(true) };
 }

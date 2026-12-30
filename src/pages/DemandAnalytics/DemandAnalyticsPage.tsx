@@ -4,11 +4,13 @@ import type { ChartOptions } from "@highcharts/react";
 import { AlertTriangle } from "lucide-react";
 import { TFS, type TfId } from "@/data/engine";
 import { Chart } from "@/components/chart/HChart";
+import "@highcharts/react/series/Treemap"; // registers the treemap series type
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AXIS, GRID, highlight, showing, useBoxHeight } from "@/components/overview/weatherHourlyChart";
 import { InteractiveLegend, type LegendItem } from "@/components/dayahead/InteractiveLegend";
 import { supplyTooltipHtml } from "@/components/weeksupply/SupplyTooltip";
 import { SyncDbButton } from "@/components/SyncDbButton";
-import { useLongTermDemandAnalytics, useYearAheadDemandAnalytics, type LongTermDemandAnalytics, type YearAheadDemandAnalytics } from "@/lib/demandAnalytics";
+import { useLongTermDemandAnalytics, useLongTermTotalDemand, useYearAheadDemandAnalytics, type LongTermDemandAnalytics, type LongTermTotalDemand, type TotalDemandBy, type TotalDemandType, type YearAheadDemandAnalytics } from "@/lib/demandAnalytics";
 import { YearNavigator } from "@/components/weeksupply/SupplyPeriodPage";
 import { istNow } from "@/data/engine";
 import { colorOf, lg, lineColor, lineKey, namedKey, type LegendKey } from "@/theme/legendColors";
@@ -255,6 +257,14 @@ function LongTermAnalytics({ d, onSync }: { d: LongTermDemandAnalytics; onSync: 
     borderWidth: 1, borderColor: darker(colorOf(SEASON_KEYS[i % SEASON_KEYS.length], isDark, overrides), 0.28),
   });
   const curveCats = d.loadCurve.map((b) => b.time.slice(0, 5));
+  // Total demand treemap: month / season and sum / average picks; Sync re-checks both APIs.
+  const [totalBy, setTotalBy] = useState<TotalDemandBy>("month");
+  const [totalType, setTotalType] = useState<TotalDemandType>("average");
+  const [totalYear, setTotalYear] = useState("ALL");
+  const total = useLongTermTotalDemand(totalBy, totalType, totalYear);
+  // Year choices from the API's years: All, then the latest year first.
+  const yearOpts = [{ id: "ALL", label: "All years" }, ...[...years].reverse().map((y) => ({ id: y, label: y }))];
+  const syncAll = async () => { const a = await onSync(); const b = await total.sync(); return a || b; };
 
   return (
     <>
@@ -262,7 +272,7 @@ function LongTermAnalytics({ d, onSync }: { d: LongTermDemandAnalytics; onSync: 
         <Kpi label={`Peak ${last?.year ?? ""}`} value={mw(last?.peak)} unit="MW" />
         <Kpi label={`Lowest ${last?.year ?? ""}`} value={mw(last?.lowest)} unit="MW" />
         <Kpi label="Years of data" value={`${years[0]} – ${years[years.length - 1]}`} />
-        <Kpi label="Data till" value={fmtDate(d.dataTill)} action={<SyncDbButton onSync={onSync} />} />
+        <Kpi label="Data till" value={fmtDate(d.dataTill)} action={<SyncDbButton onSync={syncAll} />} />
       </div>
 
       <div className="grid gap-2 lg:h-[380px] lg:grid-cols-2 max-lg:auto-rows-[340px]">
@@ -287,6 +297,11 @@ function LongTermAnalytics({ d, onSync }: { d: LongTermDemandAnalytics; onSync: 
           {(h, hidden, onChart) => <Chart options={withSeries(baseOptions(h, seasonNames, (i) => seasonNames[i], onChart),
             d.seasons.map((s, i) => yearBar(String(s.year), i, seasonNames.map((n) => s.bySeason[n] ?? null))), hidden)} />}
         </ChartCard>
+      </div>
+
+      <div className="h-[calc(100vh-250px)] min-h-[480px]">
+        <TotalDemandCard data={total.data} error={total.error} by={totalBy} type={totalType} onBy={setTotalBy} onType={setTotalType}
+          year={totalYear} yearOpts={yearOpts} onYear={setTotalYear} />
       </div>
 
       {g && (
@@ -335,6 +350,109 @@ function LongTermAnalytics({ d, onSync }: { d: LongTermDemandAnalytics; onSync: 
         </div>
       )}
     </>
+  );
+}
+
+const BY_OPTS: { id: TotalDemandBy; label: string }[] = [{ id: "month", label: "Month" }, { id: "season", label: "Season" }];
+const TYPE_OPTS: { id: TotalDemandType; label: string }[] = [{ id: "sum", label: "Sum" }, { id: "average", label: "Average" }];
+
+function Pick<T extends string>({ label, value, opts, onChange }: { label: string; value: T; opts: { id: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <Select value={value} onValueChange={(v) => onChange(v as T)}>
+      <SelectTrigger aria-label={label} className="h-7 w-auto min-w-[104px] gap-1.5 text-[12px]"><SelectValue /></SelectTrigger>
+      <SelectContent>{opts.map((o) => <SelectItem key={o.id} value={o.id}>{o.label}</SelectItem>)}</SelectContent>
+    </Select>
+  );
+}
+
+/** Total demand treemap (long-term/total-demand, every year): one column per year (2021 → this year,
+ *  its name on top, one colour per year as on the year lines), split into one tile per month or season
+ *  sized by the API's sum or average. */
+function TotalDemandCard({ data, error, by, type, onBy, onType, year, yearOpts, onYear }: {
+  data: LongTermTotalDemand | null; error: string | null; by: TotalDemandBy; type: TotalDemandType;
+  onBy: (v: TotalDemandBy) => void; onType: (v: TotalDemandType) => void;
+  year: string; yearOpts: { id: string; label: string }[]; onYear: (v: string) => void;
+}) {
+  const { isDark, overrides } = useLegendColors();
+  const [ref, h] = useBoxHeight<HTMLDivElement>();
+  const measure = type === "sum" ? "Sum" : "Average";
+  const points: any[] = [];
+  const allYears = yearOpts.slice(1).map((o) => o.id).reverse(); // oldest first, for each year's colour
+  (data?.years ?? []).forEach((y) => {
+    const year = String(y);
+    const i = Math.max(0, allYears.indexOf(year)); // the year keeps its colour when picked alone
+    // The soft year colours of the Season Average bars (Soft Blue, Mint Green, Peach Orange…).
+    const color = colorOf(SEASON_KEYS[i % SEASON_KEYS.length], isDark, overrides);
+    points.push({ id: `y${year}`, name: year, color, sortIndex: i }); // years left → right
+    (data?.groups ?? []).forEach((g, j) => {
+      const v = g.byYear[year];
+      // Months / seasons in the API's order (Jan → Dec / Winter → Late Winter) inside each year.
+      if (v != null && v > 0) points.push({ id: `y${year}-${j}`, parent: `y${year}`, name: g.name, value: v, sortIndex: j, custom: { year } });
+    });
+  });
+  const label = { textOutline: "none", color: "#1f2937" }; // dark text on the light tiles
+  const HEAD = 18; // room above the plot for the year names
+  const options: ChartOptions = {
+    chart: {
+      animation: false, height: h, spacing: [HEAD, 0, 0, 0], backgroundColor: "transparent", style: { fontFamily: "inherit" },
+      events: {
+        // Each year's name, drawn by Highcharts centred above its column (redrawn on every render).
+        render(this: any) {
+          this.yearHeads?.destroy();
+          const g = this.renderer.g("year-heads").add();
+          for (const pt of this.series[0]?.points ?? []) {
+            if (pt.parent || !pt.shapeArgs) continue;
+            this.renderer.text(pt.name, this.plotLeft + pt.shapeArgs.x + pt.shapeArgs.width / 2, this.plotTop - 5)
+              .attr({ align: "center" })
+              .css({ color: darker(pt.color, 0.35), fontSize: "11px", fontWeight: "700", letterSpacing: "0.04em" })
+              .add(g);
+          }
+          this.yearHeads = g;
+        },
+      },
+    },
+    title: { text: undefined }, credits: { enabled: false }, accessibility: { enabled: false }, legend: { enabled: false },
+    tooltip: {
+      useHTML: true, outside: true, hideDelay: 0, animation: false, backgroundColor: "#ffffff", borderColor: GRID, borderRadius: 6, padding: 8,
+      // Bigger text than the other charts' tooltip, and the value with thousands commas (13,528).
+      formatter(this: any) {
+        const p = this.point;
+        const head = p.parent ? `${p.name} ${p.custom?.year ?? ""}` : p.name;
+        return `<div style="font-size:13px;line-height:1.5;color:#0f172a">`
+          + `<div style="font-size:14px;font-weight:700;margin-bottom:3px">${head}</div>`
+          + `<div style="white-space:nowrap"><span style="color:${p.color};font-size:15px;line-height:1">●</span> ${measure}: <b>${mw(p.value)}</b></div></div>`;
+      },
+    },
+    series: [{
+      // Months / seasons side by side as columns (in order), each column's years packed inside.
+      type: "treemap", layoutAlgorithm: "stripes", layoutStartingDirection: "vertical", alternateStartingDirection: false, allowTraversingTree: false, animation: false, data: points,
+      borderColor: "#ffffff", borderWidth: 3,
+      states: { hover: { brightness: 0.08 } },
+      levels: [
+        { level: 1, layoutAlgorithm: "stripes", layoutStartingDirection: "vertical", borderWidth: 0, dataLabels: { enabled: false } },
+        { level: 2, layoutAlgorithm: "strip", layoutStartingDirection: "horizontal", borderWidth: 3, borderColor: "#ffffff",
+          dataLabels: { enabled: true, useHTML: false, style: { ...label, fontSize: "11px", fontWeight: "600" },
+            // The year and the API's value under it.
+            formatter(this: any) { return `${this.point.name}<br/><span style="font-weight:400;font-size:10px">${mw(this.point.value)}</span>`; } } },
+      ],
+    } as any],
+  };
+  return (
+    <div className={CARD}>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[13px] font-bold">Total Demand<span className="ml-2 text-[11px] font-normal text-muted-foreground">{measure.toLowerCase()} of actual demand per {by}, {year === "ALL" ? "each year" : year}</span></div>
+        <div className="flex items-center gap-1.5">
+          <Pick label="Year" value={year} opts={yearOpts} onChange={onYear} />
+          <Pick label="Group by" value={by} opts={BY_OPTS} onChange={onBy} />
+          <Pick label="Measure" value={type} opts={TYPE_OPTS} onChange={onType} />
+        </div>
+      </div>
+      <div ref={ref} className="min-h-0 flex-1">
+        {error ? <div className="grid h-full place-items-center text-[12px] text-muted-foreground">{error}</div>
+          : !data ? <div className="grid h-full place-items-center text-[12px] text-muted-foreground">Loading…</div>
+          : h > 0 && <Chart options={options} />}
+      </div>
+    </div>
   );
 }
 
