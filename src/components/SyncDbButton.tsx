@@ -5,7 +5,11 @@ import { cn } from "@/lib/utils";
 
 /** "Sync DB": re-calls the API and saves to IndexedDB whatever differs from the saved copy.
  *  `onSync` resolves to whether anything changed. */
-export function SyncDbButton({ onSync, className }: { onSync: () => Promise<boolean>; className?: string }) {
+export function SyncDbButton({ onSync, className, compact }: {
+  onSync: () => Promise<boolean>; className?: string;
+  /** A small icon-only button (the tooltip says what it does), for tight tiles. */
+  compact?: boolean;
+}) {
   const [syncing, setSyncing] = useState(false);
   const sync = async () => {
     setSyncing(true);
@@ -19,6 +23,18 @@ export function SyncDbButton({ onSync, className }: { onSync: () => Promise<bool
       setSyncing(false);
     }
   };
+  if (compact) return (
+    <button
+      type="button" onClick={sync} disabled={syncing} aria-label="Sync"
+      title={syncing ? "Syncing…" : "Sync: call the API and save any differences to the local database"}
+      className={cn(
+        "grid h-6 w-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-primary disabled:opacity-60",
+        className,
+      )}
+    >
+      <RefreshCw className={cn("h-3.5 w-3.5", syncing && "animate-spin text-primary")} />
+    </button>
+  );
   return (
     <button
       type="button" onClick={sync} disabled={syncing}

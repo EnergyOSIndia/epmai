@@ -103,6 +103,8 @@ export type YearAheadDemandAnalytics = {
 
 type RawYear = {
   state: string; year: number; today: string;
+  // The key was renamed "peak_demand & lowest_demand" to "peak_lowest_demand": read either.
+  peak_lowest_demand?: Record<string, { peak_demand: number | null; lowest_demand: number | null }>;
   "peak_demand & lowest_demand"?: Record<string, { peak_demand: number | null; lowest_demand: number | null }>;
   monthly_average_demand?: { month: string; demand: number | null }[];
   load_curve?: { block: number; time: string; months: Record<string, { demand: number | null }> }[];
@@ -122,7 +124,7 @@ async function loadYearAhead(year: number): Promise<YearAheadDemandAnalytics> {
   const r = (await res.json()) as RawYear;
   return {
     state: r.state, year: r.year, today: r.today,
-    peaks: Object.entries(r["peak_demand & lowest_demand"] ?? {}).map(([month, v]) => ({ month, peak: v?.peak_demand ?? null, lowest: v?.lowest_demand ?? null })),
+    peaks: Object.entries(r.peak_lowest_demand ?? r["peak_demand & lowest_demand"] ?? {}).map(([month, v]) => ({ month, peak: v?.peak_demand ?? null, lowest: v?.lowest_demand ?? null })),
     monthly: (r.monthly_average_demand ?? []).map((x) => ({ month: x.month, demand: x.demand ?? null })),
     loadCurve: (r.load_curve ?? []).map((x) => ({
       block: x.block, time: x.time,
@@ -150,7 +152,7 @@ export function useYearAheadDemandAnalytics(enabled: boolean, year: number) {
     setLoading(!sync); setError(null);
     if (!sync) setData(null);
     try {
-      const { value, changed } = await cachedJson(`demand-analytics-year-v3:${year}`, () => loadYearAhead(year), sync);
+      const { value, changed } = await cachedJson(`demand-analytics-year-v4:${year}`, () => loadYearAhead(year), sync);
       setData(value);
       return changed;
     } catch (e) {
@@ -209,4 +211,115 @@ export function useLongTermTotalDemand(by: TotalDemandBy, type: TotalDemandType,
   }, [by, type, year]);
   useEffect(() => { void run(false); }, [run]);
   return { data: data && data.by === by && data.type === type && data.year === year ? data : null, error, sync: () => run(true) };
+}
+
+/** demand-analytics/month-ahead?year=&month= (Month ahead horizon): actual demand of one month, week by
+ *  week and day by day — peak / lowest, average, the 96-block load curve per week, the change from one
+ *  week (or day) to the next, and each week's total (sum or average, demand_type=month). */
+export type MonthAheadDemandAnalytics = {
+  state: string; year: number; month: string; monthFrom: string; monthTo: string; dataTill: string; today: string;
+  /** "sum" or "average": what total holds. */
+  totalType: TotalDemandType;
+  weeks: { week: string; from: string; to: string; days: number; peak: number | null; lowest: number | null; avg: number | null; total: number | null }[];
+  /** One row per day of the month (the API's daily keys). */
+  days: { date: string; peak: number | null; lowest: number | null; avg: number | null; total: number | null }[];
+  /** 96 blocks: each week's average demand in that block. */
+  loadCurve: { block: number; time: string; byWeek: Record<string, number | null> }[];
+  /** "week01-week02" / "Day01-Day02": both values and the API's Surplus_percent / Deficit_percent. */
+  growthWeekly: MonthGrowth[];
+  growthDaily: MonthGrowth[];
+};
+export type MonthGrowth = { period: string; from: string; to: string; a: number | null; b: number | null; pct: number | null; status: "surplus" | "deficit" | null };
+
+type RawMonth = {
+  state: string; year: number; month: string; month_from: string; month_to: string; data_till: string; today: string;
+  peak_lowest_demand?: {
+    daily?: Record<string, { peak_demand: number | null; lowest_demand: number | null }>;
+    weekly?: Record<string, { from: string; to: string; days: number; peak_demand: number | null; lowest_demand: number | null }>;
+  };
+  average_demand?: { daily?: Record<string, number | null>; weekly?: Record<string, { from: string; to: string; days: number; demand: number | null }> };
+  load_curve?: { block: number; time: string; weeks: Record<string, number | null> }[];
+  growth?: { daily?: Record<string, Record<string, number | null>>; weekly?: Record<string, Record<string, number | null>> };
+  total_demand?: { data_type?: string; data?: Record<string, { demand: number | null }> };
+};
+/** The same call with demand_type=daily: total_demand.data is { "2026-12-01": 14030.24, … }. */
+type RawMonthDaily = { total_demand?: { data?: Record<string, number | null> } };
+
+/** A growth map ({ "week01-week02": { week01, week02, Surplus_percent } }) as rows. Daily keys name the
+ *  days ("Day01-Day02") while the values are keyed by date: the two non-percent keys, in order. */
+function growthRows(g: Record<string, Record<string, number | null>> | undefined): MonthGrowth[] {
+  return Object.entries(g ?? {}).map(([period, v]) => {
+    const [from, to] = period.split("-");
+    const keys = Object.keys(v).filter((k) => !/_percent$/i.test(k));
+    const a = v[from] !== undefined ? v[from] : v[keys[0]];
+    const b = v[to] !== undefined ? v[to] : v[keys[1]];
+    const pct = v.Surplus_percent ?? v.Deficit_percent ?? null;
+    return {
+      period, from, to, a: a ?? null, b: b ?? null, pct,
+      status: v.Surplus_percent != null ? "surplus" as const : v.Deficit_percent != null ? "deficit" as const : null,
+    };
+  });
+}
+
+async function loadMonthAhead(year: number, month: string, type: TotalDemandType): Promise<MonthAheadDemandAnalytics> {
+  const state = await stateParam();
+  const url = (demandType: "month" | "daily") =>
+    `${BASE_URL}demand-analytics/month-ahead?${new URLSearchParams({ state, year: String(year), month, demand_type: demandType, data_type: type }).toString()}`;
+  // demand_type=month gives each week's total, demand_type=daily each day's: ask for both together.
+  const [res, resDaily] = await Promise.all([
+    authFetch(url("month"), { headers: { accept: "*/*" } }),
+    authFetch(url("daily"), { headers: { accept: "*/*" } }),
+  ]);
+  if (!res.ok) {
+    // The API explains a missing month ("No actual demand is stored … in May 2020", "January 2027 has no actual demand yet").
+    let msg = `${res.status} ${res.statusText}`.trim();
+    try { const b = await res.json(); msg = b?.detail?.message ?? msg; } catch { /* keep status */ }
+    throw new Error(msg);
+  }
+  const r = (await res.json()) as RawMonth;
+  const td: Record<string, number | null> = resDaily.ok ? ((await resDaily.json()) as RawMonthDaily).total_demand?.data ?? {} : {};
+  const pw = r.peak_lowest_demand?.weekly ?? {};
+  const aw = r.average_demand?.weekly ?? {};
+  const tw = r.total_demand?.data ?? {};
+  const pd = r.peak_lowest_demand?.daily ?? {};
+  const ad = r.average_demand?.daily ?? {};
+  const weekKeys = Array.from(new Set([...Object.keys(pw), ...Object.keys(aw)]));
+  const dayKeys = Array.from(new Set([...Object.keys(pd), ...Object.keys(ad)])).sort();
+  return {
+    state: r.state, year: r.year, month: r.month, monthFrom: r.month_from, monthTo: r.month_to, dataTill: r.data_till, today: r.today,
+    totalType: r.total_demand?.data_type === "sum" ? "sum" : type,
+    weeks: weekKeys.map((w) => {
+      const p = pw[w], a = aw[w];
+      return {
+        week: w, from: p?.from ?? a?.from ?? "", to: p?.to ?? a?.to ?? "", days: p?.days ?? a?.days ?? 0,
+        peak: p?.peak_demand ?? null, lowest: p?.lowest_demand ?? null, avg: a?.demand ?? null, total: tw[w]?.demand ?? null,
+      };
+    }),
+    days: dayKeys.map((date) => ({ date, peak: pd[date]?.peak_demand ?? null, lowest: pd[date]?.lowest_demand ?? null, avg: ad[date] ?? null, total: td[date] ?? null })),
+    loadCurve: (r.load_curve ?? []).map((x) => ({ block: x.block, time: x.time, byWeek: x.weeks ?? {} })),
+    growthWeekly: growthRows(r.growth?.weekly),
+    growthDaily: growthRows(r.growth?.daily),
+  };
+}
+
+/** One month's analytics, cached in IndexedDB per month and measure; `sync()` re-checks the API. */
+export function useMonthAheadDemandAnalytics(year: number, month: string, type: TotalDemandType) {
+  const [data, setData] = useState<MonthAheadDemandAnalytics | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const run = useCallback(async (sync: boolean) => {
+    setLoading(!sync); setError(null);
+    try {
+      const { value, changed } = await cachedJson(`demand-analytics-month-v2:${year}:${month}:${type}`, () => loadMonthAhead(year, month, type), sync);
+      setData(value);
+      return changed;
+    } catch (e) {
+      setData(null);
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally { setLoading(false); }
+  }, [year, month, type]);
+  useEffect(() => { void run(false); }, [run]);
+  const ok = data && data.year === year && data.month === month && data.totalType === type;
+  return { data: ok ? data : null, stale: ok ? null : data, error, loading, sync: () => run(true) };
 }
