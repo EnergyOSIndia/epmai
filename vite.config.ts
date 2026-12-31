@@ -19,4 +19,11 @@ export default defineConfig({
       "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
+  // Production: pm2 runs the built app on this port and nginx proxies the domains to it.
+  preview: {
+    host: "127.0.0.1",
+    port: 3010,
+    strictPort: true,
+    allowedHosts: ["ai1.energyosindia.cloud", "pxmatching.energyosindia.cloud"],
+  },
 });
