@@ -35,7 +35,7 @@ export const LEGEND_GROUPS: { id: LegendGroupId; name: string; note?: string }[]
   { id: "compare", name: "Comparison & distribution" },
   { id: "periods", name: "Day periods" },
   { id: "general", name: "General bars & status", note: "Single-series bars, the highlighted (current) item against the others, and good / watch / bad status bars." },
-  { id: "seasonYears", name: "Demand Analytics · season bars", note: "Colours, in order, for the years of the Season Average Demand chart (Demand Analytics · Year ahead)." },
+  { id: "seasonYears", name: "Demand Analytics · season bars", note: "Colours, in order, for the years of the Season Average Demand chart and the Total Demand treemaps (Demand Analytics; seven for the days of a week)." },
   { id: "stackPalette", name: "Stacked series palette", note: "Colours, in order, for stacked series whose names come from the data (supply categories, plants, variable-cost bands)." },
   { id: "linePalette", name: "Line series palette", note: "Colours, in order, for line series whose names come from the data (load-grid groups, one line per day)." },
 ];
@@ -193,6 +193,7 @@ const DEFS = [
   ["seasonYear4", "Lavender Purple", "seasonYears", "bar", "#B7A0E8", "#B7A0E8", "Demand Analytics · Season Average Demand"],
   ["seasonYear5", "Dusty Rose", "seasonYears", "bar", "#E89AAE", "#E89AAE", "Demand Analytics · Season Average Demand"],
   ["seasonYear6", "Soft Teal", "seasonYears", "bar", "#80B9C2", "#80B9C2", "Demand Analytics · Season Average Demand"],
+  ["seasonYear7", "Sage Olive", "seasonYears", "bar", "#9FB36A", "#9FB36A", "Demand Analytics · Week ahead (7th day)"],
 
   ["line1", "Line 1", "linePalette", "line", "#0D9488", "#2DD4BF", "Dynamic line series"],
   ["line2", "Line 2", "linePalette", "line", "#2563EB", "#60A5FA", "Dynamic line series"],
